@@ -33,8 +33,8 @@ Examples:
   npx desktop-pets run cat
   npx desktop-pets run cat dog
 
-Pets keep running in the background. Right-click a pet to drop it a snack;
-Shift-right-click for Feed, Play, Sleep/Wake, Stats and Quit, or use the tray icon.
+Pets keep running in the background. Right-click a pet for Feed, Sleep, Wake,
+Running, Playing, Jumping, Stats and Quit, or use the tray icon.
 Data folder: ${store.getDataDir()}`);
 }
 
@@ -98,7 +98,7 @@ function launch(names, petsById) {
   console.log(`Launching ${labels}...`);
   console.log('Pets keep running in the background.');
   console.log(
-    'Right-click a pet for a snack; Shift-right-click for Play, Sleep/Wake, Stats and Quit.'
+    'Right-click a pet for Feed, Sleep, Wake, Running, Playing, Jumping, Stats and Quit.'
   );
 }
 

@@ -24,18 +24,19 @@ npx desktop-pets run cat
   reacts to being picked up and dropped.
 - **Hunger and happiness** - stats decay over time, are saved between launches,
   and apply gentle offline decay when you come back.
+- **Pet-specific food** - each pet has its own snack: elephants eat grass,
+  lions and dogs eat meat, cats eat fish.
 - **Break reminders** - after 50 minutes of continuous screen time every pet
   suggests a break, and repeats the nudge until you actually step away.
-- **Interactions** - right-click drops a snack for that pet; Shift-right-click
-  (Cmd-right-click on macOS) opens Play, Sleep/Wake, Stats and Quit; click for
-  hearts; drag the pet anywhere on screen and it falls back to the bottom; drag
-  the play ball while the pet chases it.
+- **Interactions** - right-click a pet to open its action menu (Feed, Sleep,
+  Wake, Running, Playing, Jumping, Stats, Quit); click for hearts; drag the pet
+  anywhere on screen and it falls back to the bottom; drag the play ball while
+  the pet chases it.
 - **Tray app** - Show/Hide pets, Add pet and Quit from the system tray.
 - **Multiple pets** - `desktop-pets run cat dog` gives each pet its own window
   and its own saved stats.
 - **Pet packs** - add a folder with a `pet.json` and PNG sprite sheets. No code
-  changes required; the starter cat, dog, elephant, lion and parrot are
-  included.
+  changes required; the starter cat, dog, elephant and lion are included.
 - **Private by design** - no accounts, telemetry, network calls or remote code.
   Everything runs locally with `contextIsolation`, a sandboxed renderer and a
   small preload bridge.
@@ -65,23 +66,23 @@ More pets:
 npx desktop-pets run cat dog
 ```
 
-Five pets ship with the package: `cat`, `dog`, `elephant`, `lion` and `parrot`.
+Four pets ship with the package: `cat`, `dog`, `elephant` and `lion`.
+Each has a favorite food: cat eats fish, dog and lion eat meat, elephant eats grass.
 Start any one of them with its id:
 
-| Pet | Command |
-| --- | --- |
-| Cat | `npx desktop-pets run cat` |
-| Dog | `npx desktop-pets run dog` |
-| Elephant | `npx desktop-pets run elephant` |
-| Lion | `npx desktop-pets run lion` |
-| Parrot | `npx desktop-pets run parrot` |
+| Pet | Command | Food |
+| --- | --- | --- |
+| Cat | `npx desktop-pets run cat` | Fish |
+| Dog | `npx desktop-pets run dog` | Meat |
+| Elephant | `npx desktop-pets run elephant` | Grass |
+| Lion | `npx desktop-pets run lion` | Meat |
 
 Mix them however you like - pass several ids in one command:
 
 ```bash
-npx desktop-pets run elephant lion parrot
 npx desktop-pets run cat dog
-npx desktop-pets run cat dog elephant lion parrot
+npx desktop-pets run elephant lion
+npx desktop-pets run cat dog elephant lion
 ```
 
 Or install it globally:
@@ -92,7 +93,7 @@ desktop-pets run cat dog
 ```
 
 The command returns immediately. Electron runs detached in the background, so
-you can keep using the terminal. Quit from the tray icon or by Shift-right-clicking
+you can keep using the terminal. Quit from the tray icon or by right-clicking
 a pet and choosing **Quit**.
 
 ### Commands
@@ -117,12 +118,11 @@ desktop-pets run cat
 desktop-pets run dog
 desktop-pets run elephant
 desktop-pets run lion
-desktop-pets run parrot
 
 # launch several at once
 desktop-pets run cat dog
-desktop-pets run elephant lion parrot
-desktop-pets run cat dog elephant lion parrot
+desktop-pets run elephant lion
+desktop-pets run cat dog elephant lion
 
 # inspect and manage them
 desktop-pets list
@@ -131,7 +131,6 @@ desktop-pets reset cat
 desktop-pets reset dog
 desktop-pets reset elephant
 desktop-pets reset lion
-desktop-pets reset parrot
 
 # help and version
 desktop-pets --help
@@ -139,7 +138,7 @@ desktop-pets --version
 ```
 
 Every command also works with `npx`, for example `npx desktop-pets list` or
-`npx desktop-pets reset parrot`.
+`npx desktop-pets reset lion`.
 
 Running `run dog` while the app is already open adds the dog to the existing
 process instead of starting a second tray icon. The same pet is never opened
@@ -151,11 +150,12 @@ twice at once.
 | --- | --- |
 | **Click the pet** | A burst of hearts and a happy reaction |
 | **Drag the pet** | Pick it up anywhere on screen; release and it falls back to the bottom |
-| **Right-click the pet** | A drumstick drops into that pet's window, it walks over and eats it, hunger +35 |
-| **Shift-right-click the pet** | Open the menu: Feed, Play, Sleep/Wake, Stats, Quit |
-| **Feed** (menu) | Same snack drop, without the menu |
-| **Play** | A ball bounces around, the pet chases it, happiness increases; drag the ball yourself to tease it |
-| **Sleep/Wake** | Naps slow stat decay; clicking a sleeping pet wakes it |
+| **Right-click the pet** | Open the action menu for that pet |
+| **Feed** | Drops that pet's food into its window (cat: fish, dog/lion: meat, elephant: grass); it walks over and eats it, hunger +35 |
+| **Sleep / Wake** | Sleep naps and slows stat decay; Wake brings the pet back; clicking a sleeping pet also wakes it |
+| **Running** | The pet sprints across the screen for a burst, then settles back to idle |
+| **Playing** | A ball bounces around, the pet chases it, happiness increases; drag the ball yourself to tease it |
+| **Jumping** | The pet hops in place with a happy bounce |
 | **Tray: Show/Hide pets** | Hide every pet without quitting |
 | **Tray: Add pet** | Open another installed pet |
 | **Tray: Quit** | Save stats and exit |
@@ -230,6 +230,7 @@ the app validates the pack on load, lists it in the tray, and starts it.
   "frameHeight": 48,
   "scale": 3,
   "bottomPadding": 8,
+  "food": "fish",
   "animations": {
     "idle": { "file": "idle.png", "frames": 6, "fps": 3 },
     "walk-left": { "file": "walk-left.png", "frames": 6, "fps": 8 },
@@ -250,6 +251,7 @@ the app validates the pack on load, lists it in the tray, and starts it.
 | `frameWidth`, `frameHeight` | Size of one frame in the sprite sheet, in pixels |
 | `scale` | Display scale; `3` turns a 48x48 frame into a 144x144 sprite |
 | `bottomPadding` | Gap between the pet and the bottom of its window (default `8`) |
+| `food` | Snack dropped on Feed: `meat`, `fish`, `grass` or `seeds` (default `meat`) |
 | `animations` | One entry per required state |
 
 Each animation needs:
@@ -309,7 +311,7 @@ placeholder packs. See [CONTRIBUTING.md](CONTRIBUTING.md) for the PR checklist.
   compositor. This is an upstream platform limitation, not a pet setting.
 - **Tray icons** on GNOME need an AppIndicator extension such as
   `gnome-shell-extension-appindicator`. On distributions without a tray, use a
-  pet's Shift-right-click **Quit** menu instead.
+  pet's right-click **Quit** menu instead.
 - **Break reminders** read the system idle time from Electron's `powerMonitor`.
   Some Wayland compositors report no idle time, which turns the reminders off
   for that session; an X11/XWayland session restores them.
@@ -397,8 +399,7 @@ desktop-pets/
 │   ├── cat/
 │   ├── dog/
 │   ├── elephant/
-│   ├── lion/
-│   └── parrot/
+│   └── lion/
 ├── scripts/
 │   ├── generate-placeholder-sprites.js
 │   └── smoke.js
