@@ -66,10 +66,22 @@ npx desktop-pets run cat dog
 ```
 
 Five pets ship with the package: `cat`, `dog`, `elephant`, `lion` and `parrot`.
-Mix them however you like:
+Start any one of them with its id:
+
+| Pet | Command |
+| --- | --- |
+| Cat | `npx desktop-pets run cat` |
+| Dog | `npx desktop-pets run dog` |
+| Elephant | `npx desktop-pets run elephant` |
+| Lion | `npx desktop-pets run lion` |
+| Parrot | `npx desktop-pets run parrot` |
+
+Mix them however you like - pass several ids in one command:
 
 ```bash
 npx desktop-pets run elephant lion parrot
+npx desktop-pets run cat dog
+npx desktop-pets run cat dog elephant lion parrot
 ```
 
 Or install it globally:
@@ -94,14 +106,40 @@ a pet and choosing **Quit**.
 | `desktop-pets --help` | Show help |
 | `desktop-pets --version` | Print the version |
 
-Examples:
+`desktop-pets help`, `-h` and `-v` work as aliases too. Without a global install,
+put `npx` in front of any of them (`npx desktop-pets list`).
+
+Examples for every bundled pet:
 
 ```bash
+# launch one pet
 desktop-pets run cat
+desktop-pets run dog
+desktop-pets run elephant
+desktop-pets run lion
+desktop-pets run parrot
+
+# launch several at once
+desktop-pets run cat dog
+desktop-pets run elephant lion parrot
+desktop-pets run cat dog elephant lion parrot
+
+# inspect and manage them
 desktop-pets list
 desktop-pets stats
 desktop-pets reset cat
+desktop-pets reset dog
+desktop-pets reset elephant
+desktop-pets reset lion
+desktop-pets reset parrot
+
+# help and version
+desktop-pets --help
+desktop-pets --version
 ```
+
+Every command also works with `npx`, for example `npx desktop-pets list` or
+`npx desktop-pets reset parrot`.
 
 Running `run dog` while the app is already open adds the dog to the existing
 process instead of starting a second tray icon. The same pet is never opened
