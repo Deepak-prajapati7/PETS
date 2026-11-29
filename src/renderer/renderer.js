@@ -28,6 +28,7 @@ let ballDragging = false;
 let lastLeft = null;
 let lastFoodKey = '';
 let lastBallKey = '';
+let frameTimer = null;
 
 const spriteContext = sprite.getContext('2d');
 const foodContext = foodCanvas.getContext('2d');
@@ -86,8 +87,13 @@ async function main() {
 
     applySnapshot(init.snapshot);
     api.onState(applySnapshot);
-    requestAnimationFrame(renderFrame);
+    kickRender();
     wireInteractions();
+
+    // Timers keep running while the window is hidden, so stop drawing then.
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) kickRender();
+    });
 
     console.log(`[desktop-pets] ${pet.name} renderer ready`);
   } catch (error) {
@@ -106,10 +112,44 @@ function showError(error) {
 // Drawing
 // ---------------------------------------------------------------------------
 
-function renderFrame(timestamp) {
-  requestAnimationFrame(renderFrame);
+/**
+ * Sprites animate at 3-8 fps, so there is no reason to ask for a compositor
+ * frame 60 times a second. This wakes up just when the next sprite frame is
+ * due; an idle pack costs a handful of timer ticks per minute instead of a
+ * constant 60 fps on every pet.
+ */
+function scheduleFrame() {
+  if (frameTimer) {
+    clearTimeout(frameTimer);
+    frameTimer = null;
+  }
+  if (!latestSnapshot || !pet || document.hidden) return;
 
-  if (!latestSnapshot || !pet) return;
+  const definition = pet.animations[currentState] || pet.animations.idle;
+  if (!definition) return;
+
+  const frameMs = 1000 / definition.fps;
+  const elapsed = Math.max(0, performance.now() - animationStartedAt);
+  const delay = Math.max(8, frameMs - (elapsed % frameMs));
+  frameTimer = setTimeout(() => {
+    frameTimer = null;
+    renderFrame(performance.now());
+  }, delay);
+}
+
+function kickRender() {
+  if (frameTimer) {
+    clearTimeout(frameTimer);
+    frameTimer = null;
+  }
+  renderFrame(performance.now());
+}
+
+function renderFrame(timestamp) {
+  if (!latestSnapshot || !pet) {
+    scheduleFrame();
+    return;
+  }
 
   if (latestSnapshot.state !== currentState) {
     currentState = latestSnapshot.state;
@@ -119,7 +159,10 @@ function renderFrame(timestamp) {
 
   const definition = pet.animations[currentState] || pet.animations.idle;
   const image = spriteImages[currentState] || spriteImages.idle;
-  if (!definition || !image) return;
+  if (!definition || !image) {
+    scheduleFrame();
+    return;
+  }
 
   const elapsed = Math.max(0, timestamp - animationStartedAt);
   const frame = Math.floor((elapsed / 1000) * definition.fps) % definition.frames;
@@ -129,7 +172,10 @@ function renderFrame(timestamp) {
   const flip = currentState === 'eat' && latestSnapshot.facing === -1;
   const drawKey = `${currentState}:${flip ? 'left' : 'right'}`;
 
-  if (frame === lastFrame && lastDrawnAnimation === drawKey) return;
+  if (frame === lastFrame && lastDrawnAnimation === drawKey) {
+    scheduleFrame();
+    return;
+  }
 
   spriteContext.clearRect(0, 0, pet.frameWidth, pet.frameHeight);
   spriteContext.save();
@@ -152,6 +198,7 @@ function renderFrame(timestamp) {
 
   lastFrame = frame;
   lastDrawnAnimation = drawKey;
+  scheduleFrame();
 }
 
 function applySnapshot(snapshot) {
@@ -213,12 +260,14 @@ function applySnapshot(snapshot) {
     ballDragging = false;
   }
 
-  // A state change may arrive between animation frames; reset immediately so
-  // the renderer and the hit-test alpha mask stay on the same frame.
+  // A state change may arrive between animation frames; reset and draw
+  // immediately so the renderer and the hit-test alpha mask stay on the same
+  // frame instead of waiting for the old animation's next tick.
   if (previous && previous.state !== snapshot.state) {
     currentState = snapshot.state;
     animationStartedAt = performance.now() - snapshot.stateAgeMs;
     lastFrame = -1;
+    kickRender();
   }
 }
 
