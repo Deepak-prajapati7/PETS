@@ -262,24 +262,28 @@ const CAT = {
   brow: '#c96f33',
 };
 
+// A golden retriever: warm golden coat, feathery chest and tail, long droopy
+// ears and a lighter muzzle. The pack id stays "dog" so existing commands and
+// saved stats keep working.
 const DOG = {
-  fur: '#c08a5e',
-  furDark: '#9b6742',
-  furLight: '#e8c39a',
-  belly: '#f8ead4',
+  fur: '#e3a94c',
+  furDark: '#bd8230',
+  furLight: '#f8dda2',
+  belly: '#fdefd2',
   outline: '#3a2a24',
   eye: '#2b1e19',
   shine: '#ffffff',
   nose: '#2e211c',
-  earInner: '#7f5236',
+  earInner: '#8d5a2a',
   stripe: null,
   whisker: null,
   tongue: '#e8738a',
   ears: 'floppy',
-  tail: 'stub',
-  muzzle: '#edd6b5',
-  brow: '#e8c39a',
-  patch: '#a97950',
+  earLong: true,
+  tail: 'plume',
+  muzzle: '#f7e4bb',
+  brow: '#bd8230',
+  chest: '#fbf0d6',
 };
 
 const ELEPHANT = {
@@ -373,6 +377,32 @@ function drawTail(frame, style, cx, cy, sway, low) {
       frame.line(baseX, baseY, baseX + dx, baseY + dy, style.outline, 3);
       frame.line(baseX, baseY, baseX + dx, baseY + dy, style.tailFeather || style.furDark, 1.5);
     }
+    return;
+  }
+
+  if (style.tail === 'plume') {
+    // Golden retriever plume: one thick, slightly curved tail with a pale
+    // feathered underside. Small tufts keep it from reading as a balloon.
+    const points = low
+      ? [
+          [cx - 9, cy + 1],
+          [cx - 14, cy + 3],
+          [cx - 17, cy + 4],
+        ]
+      : [
+          [cx - 9, cy],
+          [cx - 14, cy - 5 - sway],
+          [cx - 17, cy - 10 - sway * 2],
+          [cx - 16 + sway, cy - 14 - sway],
+        ];
+    frame.polyline(points, style.outline, 8);
+    frame.polyline(points, style.fur, 6);
+    const tip = points[points.length - 1];
+    frame.ellipse(tip[0], tip[1] - 1, 3.5, 3.5, style.outline);
+    frame.ellipse(tip[0], tip[1] - 1, 2.5, 2.5, style.fur);
+    // Pale feathering along the underside of the tail.
+    frame.ellipse(points[1][0] - 1, points[1][1] + 2, 2, 1.5, style.furLight);
+    frame.ellipse(tip[0] - 1, tip[1] + 1, 2, 2, style.furLight);
     return;
   }
 
@@ -495,12 +525,15 @@ function drawEars(frame, style, hx, hy, droop) {
 
   if (style.ears === 'none') return;
 
-  // Floppy dog ears hang on either side of the head.
+  // Floppy dog ears hang on either side of the head. Retrievers get longer,
+  // rounder ears that reach below the muzzle.
+  const earRy = style.earLong ? 8.5 : 7;
+  const earY = hy + 1 + droop * 2 + (style.earLong ? 1 : 0);
   for (const side of [-1, 1]) {
     const ex = hx + side * 8;
-    frame.ellipse(ex, hy + 1 + droop * 2, 4, 7, style.outline);
-    frame.ellipse(ex, hy + 1 + droop * 2, 3, 6, style.furDark);
-    frame.ellipse(ex, hy + 3 + droop * 2, 1.5, 3, style.earInner);
+    frame.ellipse(ex, earY, 4, earRy, style.outline);
+    frame.ellipse(ex, earY, 3, earRy - 1, style.furDark);
+    frame.ellipse(ex, earY + 2, 1.5, 3, style.earInner);
   }
 }
 
@@ -649,6 +682,12 @@ function drawStanding(style, options = {}) {
   frame.ellipse(cx, cy, 11.5, 8, style.fur);
   frame.ellipse(cx + 3, cy + 4, 6.5, 4.5, style.belly);
 
+  if (style.chest) {
+    // Feathery chest ruff.
+    frame.ellipse(cx + 7, cy + 2, 3, 4, style.chest);
+    frame.ellipse(cx - 8, cy + 2, 2, 3, style.furDark);
+  }
+
   if (style.wings) {
     frame.ellipse(cx - 2, cy - 1, 7, 5, style.outline);
     frame.ellipse(cx - 2, cy - 1, 6, 4, style.wing);
@@ -709,6 +748,11 @@ function drawSitting(style, options = {}) {
   frame.ellipse(cx, cy, 10.5, 10, style.fur);
   frame.ellipse(14, cy + 5, 6, 5, style.furDark);
   frame.ellipse(25, cy + 4, 5.5, 4, style.belly);
+
+  if (style.chest) {
+    // Feathery chest ruff spilling over the front legs.
+    frame.ellipse(cx + 7, cy + 3, 3.5, 4.5, style.chest);
+  }
 
   if (style.wings) {
     frame.ellipse(cx - 1, cy - 2, 7, 5.5, style.outline);

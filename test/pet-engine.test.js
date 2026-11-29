@@ -160,6 +160,57 @@ test('walking flips at the left screen edge too', () => {
   assert.equal(engine.state, STATES.WALK_RIGHT);
 });
 
+test('a walking pet turns around instead of walking through another pet', () => {
+  const { engine, now, advance } = setup();
+  engine.startWalk(now(), 1);
+  engine.stateUntil = now() + 10_000;
+  engine.nextDecisionAt = engine.stateUntil;
+
+  const rect = engine.getSpriteRect();
+  engine.setObstacles([
+    { left: rect.right - 20, right: rect.right + 124, top: rect.top, bottom: rect.bottom },
+  ]);
+
+  const startX = engine.x;
+  advance(200, 50);
+  assert.equal(engine.state, STATES.WALK_LEFT);
+  assert.ok(engine.x < startX, 'expected the pet to walk away from the other pet');
+});
+
+test('a walking pet can still walk away from an overlapping pet', () => {
+  const { engine, now, advance } = setup();
+  engine.startWalk(now(), 1);
+  engine.stateUntil = now() + 10_000;
+  engine.nextDecisionAt = engine.stateUntil;
+
+  const rect = engine.getSpriteRect();
+  engine.setObstacles([
+    { left: rect.left - 100, right: rect.left + 20, top: rect.top, bottom: rect.bottom },
+  ]);
+
+  const startX = engine.x;
+  advance(200, 50);
+  assert.equal(engine.state, STATES.WALK_RIGHT);
+  assert.ok(engine.x > startX);
+});
+
+test('a pet jumping above another does not block its walk', () => {
+  const { engine, now, advance } = setup();
+  engine.startWalk(now(), 1);
+  engine.stateUntil = now() + 10_000;
+  engine.nextDecisionAt = engine.stateUntil;
+
+  const rect = engine.getSpriteRect();
+  engine.setObstacles([
+    { left: rect.right - 20, right: rect.right + 124, top: rect.top - 300, bottom: rect.top - 100 },
+  ]);
+
+  const startX = engine.x;
+  advance(200, 50);
+  assert.equal(engine.state, STATES.WALK_RIGHT);
+  assert.ok(engine.x > startX);
+});
+
 test('walking stops and becomes idle after its timer', () => {
   const { engine, now, advance } = setup();
   engine.startWalk(now(), 1);

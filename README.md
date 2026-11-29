@@ -25,7 +25,7 @@ npx desktop-pets run cat
 - **Hunger and happiness** - stats decay over time, are saved between launches,
   and apply gentle offline decay when you come back.
 - **Pet-specific food** - each pet has its own snack: elephants eat grass,
-  lions and dogs eat meat, cats eat fish.
+  the golden retriever and the lion eat meat, the cat eats fish.
 - **Break reminders** - after 50 minutes of continuous screen time every pet
   suggests a break, and repeats the nudge until you actually step away.
 - **Interactions** - right-click a pet to open its action menu (Feed, Sleep,
@@ -66,14 +66,15 @@ More pets:
 npx desktop-pets run cat dog
 ```
 
-Four pets ship with the package: `cat`, `dog`, `elephant` and `lion`.
-Each has a favorite food: cat eats fish, dog and lion eat meat, elephant eats grass.
+Four pets ship with the package: `cat`, `dog` (a golden retriever), `elephant` and
+`lion`. Each has a favorite food: cat eats fish, the dog and lion eat meat,
+elephant eats grass.
 Start any one of them with its id:
 
 | Pet | Command | Food |
 | --- | --- | --- |
 | Cat | `npx desktop-pets run cat` | Fish |
-| Dog | `npx desktop-pets run dog` | Meat |
+| Golden Retriever (`dog`) | `npx desktop-pets run dog` | Meat |
 | Elephant | `npx desktop-pets run elephant` | Grass |
 | Lion | `npx desktop-pets run lion` | Meat |
 
@@ -151,7 +152,7 @@ twice at once.
 | **Click the pet** | A burst of hearts and a happy reaction |
 | **Drag the pet** | Pick it up anywhere on screen; release and it falls back to the bottom |
 | **Right-click the pet** | Open the action menu for that pet |
-| **Feed** | Drops that pet's food into its window (cat: fish, dog/lion: meat, elephant: grass); it walks over and eats it, hunger +35 |
+| **Feed** | Drops that pet's food into its window (cat: fish, dog (golden retriever)/lion: meat, elephant: grass); it walks over and eats it, hunger +35 |
 | **Sleep / Wake** | Sleep naps and slows stat decay; Wake brings the pet back; clicking a sleeping pet also wakes it |
 | **Running** | The pet sprints across the screen for a burst, then settles back to idle |
 | **Playing** | A ball bounces around, the pet chases it, happiness increases; drag the ball yourself to tease it |
@@ -177,7 +178,7 @@ Hunger and happiness are both `0-100`.
 - Hunger below 30 makes the pet look hungry, occasionally play its hungry
   animation, and show a small speech bubble.
 - Feeding adds 35 hunger, and the snack is the pet's own food: fish for the
-  cat, meat for the dog and lion, grass for the elephant. Playing adds
+  cat, meat for the golden retriever and lion, grass for the elephant. Playing adds
   happiness, jumping gives a tiny boost, and petting gives another.
 - Stats are saved every 15 seconds and on quit. After the app was closed, the
   pet loses at most 55 hunger and 45 happiness, based on elapsed time and capped
