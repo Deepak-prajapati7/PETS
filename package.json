@@ -14,13 +14,13 @@
   ],
   "license": "MIT",
   "author": "desktop-pets contributors",
-  "homepage": "https://github.com/Deepak-prajapati7/desktop-pets#readme",
+  "homepage": "https://github.com/Deepak-prajapati7/PETS#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Deepak-prajapati7/desktop-pets.git"
+    "url": "git+https://github.com/Deepak-prajapati7/PETS.git"
   },
   "bugs": {
-    "url": "https://github.com/Deepak-prajapati7/desktop-pets/issues"
+    "url": "https://github.com/Deepak-prajapati7/PETS/issues"
   },
   "main": "src/main.js",
   "bin": {

@@ -30,8 +30,10 @@ Usage:
   desktop-pets --version      Print the version
 
 Examples:
-  npx desktop-pets run cat
-  npx desktop-pets run cat dog
+  desktop-pets run cat
+  desktop-pets run cat dog
+
+Install with: npm install -g github:Deepak-prajapati7/PETS
 
 Pets keep running in the background. Right-click a pet for Feed, Sleep, Wake,
 Running, Playing, Jumping, Stats and Quit, or use the tray icon.

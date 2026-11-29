@@ -3,11 +3,12 @@
 Animated pixel pets that live along the bottom of your desktop. They wander, nap,
 get hungry, eat snacks, and chase a ball you can drag around with your cursor.
 
-Cross-platform (Windows, macOS, Linux), data-driven pet packs, and a one-command
-start:
+Cross-platform (Windows, macOS, Linux), data-driven pet packs, and a start in
+two commands:
 
 ```bash
-npx desktop-pets run cat
+npm install -g github:Deepak-prajapati7/PETS
+desktop-pets run cat
 ```
 
 ![MIT license](https://img.shields.io/badge/license-MIT-blue)
@@ -54,17 +55,23 @@ a minute. Later launches start immediately.
 
 ## Install and run
 
-Run a pet straight from npm without installing anything globally:
+Install it globally straight from GitHub, then launch a pet:
 
 ```bash
-npx desktop-pets run cat
+npm install -g github:Deepak-prajapati7/PETS
+desktop-pets run cat
 ```
 
 More pets:
 
 ```bash
-npx desktop-pets run cat dog
+desktop-pets run cat dog
 ```
+
+This needs Node.js 18+ and `git` on the PATH. The package is not published on
+npm yet, so `npx desktop-pets ...` will not work for other people - use the
+global install above. The first `run` downloads the Electron runtime, which takes
+a minute on a fresh machine.
 
 Four pets ship with the package: `cat`, `dog` (a golden retriever), `elephant` and
 `lion`. Each has a favorite food: cat eats fish, the dog and lion eat meat,
@@ -73,25 +80,20 @@ Start any one of them with its id:
 
 | Pet | Command | Food |
 | --- | --- | --- |
-| Cat | `npx desktop-pets run cat` | Fish |
-| Golden Retriever (`dog`) | `npx desktop-pets run dog` | Meat |
-| Elephant | `npx desktop-pets run elephant` | Grass |
-| Lion | `npx desktop-pets run lion` | Meat |
+| Cat | `desktop-pets run cat` | Fish |
+| Golden Retriever (`dog`) | `desktop-pets run dog` | Meat |
+| Elephant | `desktop-pets run elephant` | Grass |
+| Lion | `desktop-pets run lion` | Meat |
 
 Mix them however you like - pass several ids in one command:
 
 ```bash
-npx desktop-pets run cat dog
-npx desktop-pets run elephant lion
-npx desktop-pets run cat dog elephant lion
-```
-
-Or install it globally:
-
-```bash
-npm install -g desktop-pets
 desktop-pets run cat dog
+desktop-pets run elephant lion
+desktop-pets run cat dog elephant lion
 ```
+
+Reinstall with the same `npm install -g github:...` command to pick up updates.
 
 The command returns immediately. Electron runs detached in the background, so
 you can keep using the terminal. Quit from the tray icon or by right-clicking
@@ -108,8 +110,8 @@ a pet and choosing **Quit**.
 | `desktop-pets --help` | Show help |
 | `desktop-pets --version` | Print the version |
 
-`desktop-pets help`, `-h` and `-v` work as aliases too. Without a global install,
-put `npx` in front of any of them (`npx desktop-pets list`).
+`desktop-pets help`, `-h` and `-v` work as aliases too. All of these run from the
+global install shown above.
 
 Examples for every bundled pet:
 
@@ -138,8 +140,8 @@ desktop-pets --help
 desktop-pets --version
 ```
 
-Every command also works with `npx`, for example `npx desktop-pets list` or
-`npx desktop-pets reset lion`.
+The same commands work from the global install, for example `desktop-pets list`
+or `desktop-pets reset lion`.
 
 Running `run dog` while the app is already open adds the dog to the existing
 process instead of starting a second tray icon. The same pet is never opened
@@ -196,7 +198,7 @@ Set `DESKTOP_PETS_DATA_DIR` to use a different folder. This is handy for trying
 a pet with fresh stats:
 
 ```bash
-DESKTOP_PETS_DATA_DIR=/tmp/my-pets npx desktop-pets run cat
+DESKTOP_PETS_DATA_DIR=/tmp/my-pets desktop-pets run cat
 ```
 
 ## Adding a pet
