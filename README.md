@@ -1,0 +1,391 @@
+# desktop-pets
+
+Animated pixel pets that live along the bottom of your desktop. They wander, nap,
+get hungry, eat snacks, and chase a ball you can drag around with your cursor.
+
+Cross-platform (Windows, macOS, Linux), data-driven pet packs, and a one-command
+start:
+
+```bash
+npx desktop-pets run cat
+```
+
+![MIT license](https://img.shields.io/badge/license-MIT-blue)
+
+## Features
+
+- **One pet window per pet** - frameless, transparent, always on top and hidden
+  from the taskbar. Clicks on transparent pixels pass straight through to the
+  desktop; only the pet itself is clickable.
+- **Animated sprite sheets** - eight states: `idle`, `walk-left`, `walk-right`,
+  `sleep`, `eat`, `play`, `hungry`, `happy`.
+- **A behavior state machine** - every few seconds the pet picks a new action,
+  walks along the bottom of the screen, flips at the edges, sits, naps, and
+  reacts to being picked up and dropped.
+- **Hunger and happiness** - stats decay over time, are saved between launches,
+  and apply gentle offline decay when you come back.
+- **Interactions** - right-click for Feed, Play, Sleep/Wake, Stats and Quit;
+  click for hearts; drag the pet anywhere on screen and it falls back to the
+  bottom; drag the play ball while the pet chases it.
+- **Tray app** - Show/Hide pets, Add pet and Quit from the system tray.
+- **Multiple pets** - `desktop-pets run cat dog` gives each pet its own window
+  and its own saved stats.
+- **Pet packs** - add a folder with a `pet.json` and PNG sprite sheets. No code
+  changes required; the starter cat and dog are included.
+- **Private by design** - no accounts, telemetry, network calls or remote code.
+  Everything runs locally with `contextIsolation`, a sandboxed renderer and a
+  small preload bridge.
+
+## Requirements
+
+- Node.js 18 or newer. The CLI and app code target Node 18; Electron's own
+  installer package may prefer a newer Node, so Node 22+ is recommended if the
+  first-run Electron download gives you trouble.
+- A desktop session with a compositor/window manager.
+- About 300 MB of disk space for Electron and the app.
+
+The first `run` downloads the Electron runtime (roughly 100-120 MB) and may take
+a minute. Later launches start immediately.
+
+## Install and run
+
+Run a pet straight from npm without installing anything globally:
+
+```bash
+npx desktop-pets run cat
+```
+
+More pets:
+
+```bash
+npx desktop-pets run cat dog
+```
+
+Or install it globally:
+
+```bash
+npm install -g desktop-pets
+desktop-pets run cat dog
+```
+
+The command returns immediately. Electron runs detached in the background, so
+you can keep using the terminal. Quit from the tray icon or by right-clicking a
+pet and choosing **Quit**.
+
+### Commands
+
+| Command | What it does |
+| --- | --- |
+| `desktop-pets run <pet...>` | Launch one or more pets in the background |
+| `desktop-pets list` | List installed pet packs |
+| `desktop-pets stats` | Show saved hunger and happiness |
+| `desktop-pets reset <pet>` | Reset a pet to full hunger and happiness |
+| `desktop-pets --help` | Show help |
+| `desktop-pets --version` | Print the version |
+
+Examples:
+
+```bash
+desktop-pets run cat
+desktop-pets list
+desktop-pets stats
+desktop-pets reset cat
+```
+
+Running `run dog` while the app is already open adds the dog to the existing
+process instead of starting a second tray icon. The same pet is never opened
+twice at once.
+
+## Using your pets
+
+| Interaction | Result |
+| --- | --- |
+| **Click the pet** | A burst of hearts and a happy reaction |
+| **Drag the pet** | Pick it up anywhere on screen; release and it falls back to the bottom |
+| **Right-click the pet** | Feed, Play, Sleep/Wake, Stats, Quit |
+| **Feed** | A drumstick drops in, the pet walks over and eats it, hunger +35 |
+| **Play** | A ball bounces around, the pet chases it, happiness increases; drag the ball yourself to tease it |
+| **Sleep/Wake** | Naps slow stat decay; clicking a sleeping pet wakes it |
+| **Tray: Show/Hide pets** | Hide every pet without quitting |
+| **Tray: Add pet** | Open another installed pet |
+| **Tray: Quit** | Save stats and exit |
+
+### Stats
+
+Hunger and happiness are both `0-100`.
+
+- Awake hunger decays about 1 point every 40 seconds; happiness about 1 point
+  every 70 seconds. Sleeping slows both by 80%.
+- Hunger below 30 makes the pet look hungry, occasionally play its hungry
+  animation, and show a small speech bubble.
+- Feeding adds 35 hunger. Playing adds happiness, and petting gives a tiny
+  boost.
+- Stats are saved every 15 seconds and on quit. After the app was closed, the
+  pet loses at most 55 hunger and 45 happiness, based on elapsed time and capped
+  at 7 days. Stats never go below zero - pets cannot die.
+
+Saved data lives in:
+
+| Platform | Location |
+| --- | --- |
+| macOS | `~/Library/Application Support/desktop-pets/state.json` |
+| Windows | `%APPDATA%\desktop-pets\state.json` |
+| Linux | `${XDG_CONFIG_HOME:-~/.config}/desktop-pets/state.json` |
+
+Set `DESKTOP_PETS_DATA_DIR` to use a different folder. This is handy for trying
+a pet with fresh stats:
+
+```bash
+DESKTOP_PETS_DATA_DIR=/tmp/my-pets npx desktop-pets run cat
+```
+
+## Adding a pet
+
+A pet pack is a folder in `pets/`:
+
+```text
+pets/
+└── otter/
+    ├── pet.json
+    ├── idle.png
+    ├── walk-left.png
+    ├── walk-right.png
+    ├── sleep.png
+    ├── eat.png
+    ├── play.png
+    ├── hungry.png
+    └── happy.png
+```
+
+The folder name is the id you pass to the CLI. Nothing else needs to change:
+the app validates the pack on load, lists it in the tray, and starts it.
+
+### `pet.json`
+
+```json
+{
+  "name": "Otter",
+  "description": "A splashy little otter who never stops playing.",
+  "author": "Your Name",
+  "version": "1.0.0",
+  "frameWidth": 48,
+  "frameHeight": 48,
+  "scale": 3,
+  "bottomPadding": 8,
+  "animations": {
+    "idle": { "file": "idle.png", "frames": 6, "fps": 3 },
+    "walk-left": { "file": "walk-left.png", "frames": 6, "fps": 8 },
+    "walk-right": { "file": "walk-right.png", "frames": 6, "fps": 8 },
+    "sleep": { "file": "sleep.png", "frames": 2, "fps": 1.5 },
+    "eat": { "file": "eat.png", "frames": 4, "fps": 6 },
+    "play": { "file": "play.png", "frames": 4, "fps": 7 },
+    "hungry": { "file": "hungry.png", "frames": 2, "fps": 2 },
+    "happy": { "file": "happy.png", "frames": 4, "fps": 7 }
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name` | Display name in the tray and menus |
+| `description`, `author`, `version` | Optional pack metadata |
+| `frameWidth`, `frameHeight` | Size of one frame in the sprite sheet, in pixels |
+| `scale` | Display scale; `3` turns a 48x48 frame into a 144x144 sprite |
+| `bottomPadding` | Gap between the pet and the bottom of its window (default `8`) |
+| `animations` | One entry per required state |
+
+Each animation needs:
+
+- `file` - a PNG in the same folder, horizontal strip of frames.
+- `frames` - number of frames in the strip. The image width **must** equal
+  `frameWidth * frames`, and its height must equal `frameHeight`.
+- `fps` - playback speed. Fractions such as `1.5` are allowed.
+
+All eight state names are required. Sprite sheets should have a transparent
+background and keep the pet on the same ground line in every frame. The engine
+starts each animation at frame 0 and loops it.
+
+`walk-left.png` and `walk-right.png` are separate sheets, so no runtime
+mirroring is needed - draw the pet facing the direction of travel.
+
+The starter art is generated by:
+
+```bash
+npm run sprites
+```
+
+You can replace any PNG (or the whole pack) with real art; the engine only reads
+`pet.json`. The generator is a convenient reference and a way to create new
+placeholder packs. See [CONTRIBUTING.md](CONTRIBUTING.md) for the PR checklist.
+
+## Platform notes
+
+### Windows
+
+- Works on Windows 10 and 11. The pet window is excluded from the taskbar.
+- Transparency and click-through use a polling alpha hit test; the cursor is
+  checked about every 45 ms, so a click in the first few milliseconds of moving
+  onto the pet can pass through. This is intentional and keeps the desktop
+  usable.
+- The tray icon lives in the notification area. Left-click toggles pets;
+  right-click opens the menu.
+
+### macOS
+
+- The Dock icon is hidden; the app lives in the menu bar with the pet windows
+  above normal windows. The pet windows request visibility on every Space,
+  including full-screen spaces.
+- Normal play needs no special permissions. The smoke test captures only its own
+  windows, not the screen.
+- Quit from the tray menu or a pet's context menu.
+
+### Linux
+
+- **Transparency requires a compositing window manager.** GNOME, KDE Plasma and
+  most modern desktops composite by default; minimal X11 setups without a
+  compositor will show a black or opaque window behind the pet. Install and run
+  a compositor (for example `picom`) if needed.
+- **Wayland** transparency and click-through depend on the compositor and
+  Electron's Wayland support. If pets render as an opaque rectangle or clicks
+  do not pass through, log in with an X11/XWayland session or try a different
+  compositor. This is an upstream platform limitation, not a pet setting.
+- **Tray icons** on GNOME need an AppIndicator extension such as
+  `gnome-shell-extension-appindicator`. On distributions without a tray, use a
+  pet's right-click **Quit** menu instead.
+- Electron's usual Linux runtime libraries are required (`libnss3`,
+  `libatk-bridge2.0-0`, `libgtk-3-0`, etc.). Most desktop distributions already
+  have them.
+- Running as root or in a container may require `--no-sandbox`, which
+  `desktop-pets` does not add automatically for security reasons.
+
+### Multi-monitor
+
+Pets spawn on the primary display's work area and walk within it. They avoid the
+taskbar/Dock because the work area is used, not the full screen. Per-display
+pets are on the roadmap.
+
+## Troubleshooting
+
+**The command returned immediately and no pet appeared.**
+That is expected: Electron is detached. Check your menu bar / system tray and
+use **Show pets**. If the tray icon is missing on Linux, see the platform notes.
+
+**No pets are listed.**
+Run `desktop-pets list` and check that the npm package installed the `pets/`
+folder. If you are developing locally, run `npm run sprites` to generate the
+starter art.
+
+**The pet is running but the stats reset did not apply.**
+`desktop-pets reset cat` writes the state file, but a running app keeps its
+in-memory stats and saves them again. Quit and relaunch the pet after resetting.
+
+**A pet pack does not appear.**
+The loader validates `pet.json`, required animations, PNG headers and frame
+counts. The CLI detaches the app, so its logs are not visible; run
+`npm start -- --pets <id>` in a terminal to see loader errors, or run `npm test`
+after adding the pack. Restart the app after installing a new pack so the tray
+menu is rebuilt.
+
+**I want to start over.**
+```bash
+desktop-pets reset cat
+rm -rf "$HOME/Library/Application Support/desktop-pets"   # macOS
+```
+
+## Development
+
+```bash
+git clone https://github.com/Deepak-prajapati7/desktop-pets.git
+cd desktop-pets
+npm install
+npm run sprites
+npm start -- --pets cat dog
+
+npm test        # engine, persistence and pet-loader unit tests
+npm run smoke   # launches real Electron windows, feeds/plays, captures screenshots
+```
+
+`npm run smoke` prints a temp folder containing `idle-cat.png`, `idle-dog.png`,
+`food.png`, `feeding.png`, `playing.png`, `sleeping.png`, `hungry.png`,
+`happy.png` and a JSON state report. It uses a throwaway data folder, so it will
+not touch your saved pets.
+
+### Project structure
+
+```text
+desktop-pets/
+├── package.json
+├── bin/
+│   └── cli.js
+├── src/
+│   ├── main.js              Electron windows, tray, menus, drag, hit testing
+│   ├── preload.js           contextBridge API for the sandboxed renderer
+│   ├── pet-engine.js        Stats + state machine (no Electron, fully testable)
+│   ├── pet-loader.js        pet.json validation and pack discovery
+│   ├── store.js             Atomic JSON persistence and offline decay
+│   └── renderer/
+│       ├── index.html
+│       ├── renderer.js
+│       └── styles.css
+├── pets/
+│   ├── cat/
+│   └── dog/
+├── scripts/
+│   ├── generate-placeholder-sprites.js
+│   └── smoke.js
+├── test/
+│   ├── pet-engine.test.js
+│   ├── pet-loader.test.js
+│   └── store.test.js
+├── assets/
+│   └── tray-icon.png
+├── README.md
+├── CONTRIBUTING.md
+└── LICENSE
+```
+
+The engine is intentionally free of Electron and DOM code. It owns behavior,
+physics and stats; the main process applies window positions and click-through;
+the renderer draws snapshots. This is what makes the game rules easy to test.
+
+### Publishing to npm
+
+```bash
+npm login
+npm test
+npm run smoke
+npm publish --dry-run   # inspect exactly which files will ship
+npm publish
+```
+
+`prepublishOnly` runs the unit tests before every publish, so a broken engine
+cannot be shipped by accident.
+
+Only `bin/`, `src/`, `pets/`, `assets/`, `scripts/` and the docs are published
+thanks to the `files` field. Tests and local smoke output are not part of the
+package.
+
+## Roadmap
+
+- [ ] More starter pet packs (rabbit, fox, frog, bird)
+- [ ] Accessories: hats, beds, toys and seasonal skins
+- [ ] Per-display pets and walking across monitors
+- [ ] Drag-to-feed and a snack inventory
+- [ ] Pet-to-pet interactions when windows meet
+- [ ] Optional sound effects with a mute switch
+- [ ] A community pet-pack gallery and `desktop-pets install <pack>`
+- [ ] Auto-update checks and signed platform builds
+- [ ] Reduced-motion and scale accessibility settings
+- [ ] More tests for window hit testing and tray behavior
+
+## Contributing
+
+Pet packs, bug reports and code contributions are welcome. Read
+[CONTRIBUTING.md](CONTRIBUTING.md) for the step-by-step pet pack guide and PR
+checklist. By contributing you agree your work is licensed under the MIT
+License.
+
+## License
+
+[MIT](LICENSE) © 2026 desktop-pets contributors
+# PETS
