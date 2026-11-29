@@ -266,24 +266,30 @@ const CAT = {
 // ears and a lighter muzzle. The pack id stays "dog" so existing commands and
 // saved stats keep working.
 const DOG = {
-  fur: '#e3a94c',
-  furDark: '#bd8230',
-  furLight: '#f8dda2',
+  fur: '#dfa845',
+  furDark: '#b27a2b',
+  furLight: '#f8e2b0',
   belly: '#fdefd2',
   outline: '#3a2a24',
   eye: '#2b1e19',
   shine: '#ffffff',
-  nose: '#2e211c',
-  earInner: '#8d5a2a',
+  nose: '#241a16',
+  earInner: '#9c6524',
   stripe: null,
   whisker: null,
   tongue: '#e8738a',
   ears: 'floppy',
   earLong: true,
   tail: 'plume',
-  muzzle: '#f7e4bb',
-  brow: '#bd8230',
-  chest: '#fbf0d6',
+  muzzle: '#f9e8c2',
+  brow: '#b27a2b',
+  chest: '#fdf3da',
+  // Retriever-specific touches: a long cream muzzle, cream paws, a shaded
+  // back and a thicker feathered tail.
+  muzzleLong: true,
+  paws: true,
+  shade: true,
+  ridge: '#ecc46f',
 };
 
 const ELEPHANT = {
@@ -395,11 +401,11 @@ function drawTail(frame, style, cx, cy, sway, low) {
           [cx - 17, cy - 10 - sway * 2],
           [cx - 16 + sway, cy - 14 - sway],
         ];
-    frame.polyline(points, style.outline, 8);
-    frame.polyline(points, style.fur, 6);
+    frame.polyline(points, style.outline, 9);
+    frame.polyline(points, style.fur, 7);
     const tip = points[points.length - 1];
-    frame.ellipse(tip[0], tip[1] - 1, 3.5, 3.5, style.outline);
-    frame.ellipse(tip[0], tip[1] - 1, 2.5, 2.5, style.fur);
+    frame.ellipse(tip[0], tip[1] - 1, 4, 4, style.outline);
+    frame.ellipse(tip[0], tip[1] - 1, 3, 3, style.fur);
     // Pale feathering along the underside of the tail.
     frame.ellipse(points[1][0] - 1, points[1][1] + 2, 2, 1.5, style.furLight);
     frame.ellipse(tip[0] - 1, tip[1] + 1, 2, 2, style.furLight);
@@ -453,7 +459,7 @@ function drawLeg(frame, style, x, top, height, far) {
   }
 
   const color = style.leg || (far ? style.furDark : style.fur);
-  const paw = far ? style.furDark : style.furLight;
+  const paw = style.paws ? style.belly : far ? style.furDark : style.furLight;
   frame.rect(x - 1, top, 5, height, style.outline);
   frame.rect(x, top, 3, Math.max(1, height - 1), color);
   frame.rect(x, top + height - 2, 3, 2, paw);
@@ -526,14 +532,15 @@ function drawEars(frame, style, hx, hy, droop) {
   if (style.ears === 'none') return;
 
   // Floppy dog ears hang on either side of the head. Retrievers get longer,
-  // rounder ears that reach below the muzzle.
-  const earRy = style.earLong ? 8.5 : 7;
-  const earY = hy + 1 + droop * 2 + (style.earLong ? 1 : 0);
+  // slightly flatter ears with a soft inner fold that reach below the muzzle.
+  const earRx = style.earLong ? 3.5 : 4;
+  const earRy = style.earLong ? 9 : 7;
+  const earY = hy + 1 + droop * 2 + (style.earLong ? 1.5 : 0);
   for (const side of [-1, 1]) {
     const ex = hx + side * 8;
-    frame.ellipse(ex, earY, 4, earRy, style.outline);
-    frame.ellipse(ex, earY, 3, earRy - 1, style.furDark);
-    frame.ellipse(ex, earY + 2, 1.5, 3, style.earInner);
+    frame.ellipse(ex, earY, earRx, earRy, style.outline);
+    frame.ellipse(ex, earY, earRx - 1, earRy - 1, style.furDark);
+    frame.ellipse(ex, earY + 2.5, 1.5, 3.5, style.earInner);
   }
 }
 
@@ -562,9 +569,18 @@ function drawHead(frame, style, hx, hy, mood = 'open', options = {}) {
 
   drawEars(frame, style, hx, hy, droop);
 
-  frame.ellipse(hx, hy, 9, 9, style.outline);
-  frame.ellipse(hx, hy, 8, 8, style.fur);
-  frame.ellipse(hx + 1, hy + 4, 5, 3.5, style.muzzle);
+  frame.ellipse(hx, hy, 9, style.muzzleLong ? 8.5 : 9, style.outline);
+  frame.ellipse(hx, hy, 8, style.muzzleLong ? 7.6 : 8, style.fur);
+
+  if (style.muzzleLong) {
+    // A golden retriever's muzzle pushes forward from the head instead of
+    // sitting under it: cream snout, dark nose, cream chin.
+    frame.ellipse(hx + 3.5, hy + 4, 5.4, 3.2, style.outline);
+    frame.ellipse(hx + 3.5, hy + 4, 4.6, 2.5, style.muzzle);
+    frame.ellipse(hx + 1.5, hy + 5.6, 2.4, 1.4, style.muzzle);
+  } else {
+    frame.ellipse(hx + 1, hy + 4, 5, 3.5, style.muzzle);
+  }
 
   if (style.stripe) {
     frame.rect(hx - 3, hy - 7, 1, 3, style.stripe);
@@ -599,7 +615,8 @@ function drawHead(frame, style, hx, hy, mood = 'open', options = {}) {
   }
 
   // Nose, mouth, beak or trunk, depending on the species.
-  const mx = hx + 1;
+  const mx = style.muzzleLong ? hx + 3 : hx + 1;
+  const noseX = style.muzzleLong ? hx + 5 : hx;
   if (style.trunk) {
     if (style.tusk) {
       frame.triangle([hx - 3, hy + 7], [hx + 1, hy + 7], [hx - 2, hy + 12], style.tusks);
@@ -618,7 +635,7 @@ function drawHead(frame, style, hx, hy, mood = 'open', options = {}) {
     frame.triangle([mx - 2, hy + 1], [mx + 4, hy + 3], [mx - 1, hy + 6], style.outline);
     frame.triangle([mx - 1, hy + 2], [mx + 3, hy + 3], [mx - 1, hy + 5], style.beakColor);
   } else {
-    frame.rect(hx, hy + 2, 3, 2, style.nose);
+    frame.rect(noseX, hy + 2, 3, 2, style.nose);
     if (mouth === 'eat') {
       frame.rect(mx - 1, hy + 5, 3, 2, style.outline);
       if (options.chew) frame.rect(mx, hy + 6, 1, 1, style.tongue);
@@ -680,11 +697,18 @@ function drawStanding(style, options = {}) {
 
   frame.ellipse(cx, cy, 13, 9, style.outline);
   frame.ellipse(cx, cy, 11.5, 8, style.fur);
+
+  if (style.shade) {
+    // Golden coat: a soft sunlit ridge along the back keeps the body from
+    // reading as a flat oval without looking like a patch.
+    frame.ellipse(cx - 2, cy - 4, 8, 1.8, style.ridge || style.furLight);
+  }
+
   frame.ellipse(cx + 3, cy + 4, 6.5, 4.5, style.belly);
 
   if (style.chest) {
     // Feathery chest ruff.
-    frame.ellipse(cx + 7, cy + 2, 3, 4, style.chest);
+    frame.ellipse(cx + 7, cy + 2, 3.5, 4.5, style.chest);
     frame.ellipse(cx - 8, cy + 2, 2, 3, style.furDark);
   }
 
@@ -746,6 +770,11 @@ function drawSitting(style, options = {}) {
 
   frame.ellipse(cx, cy, 12, 11, style.outline);
   frame.ellipse(cx, cy, 10.5, 10, style.fur);
+
+  if (style.shade) {
+    frame.ellipse(cx + 1, cy - 6, 7, 2, style.ridge || style.furLight);
+  }
+
   frame.ellipse(14, cy + 5, 6, 5, style.furDark);
   frame.ellipse(25, cy + 4, 5.5, 4, style.belly);
 
