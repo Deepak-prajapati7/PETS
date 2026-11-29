@@ -64,7 +64,7 @@ async function main() {
     sprite.style.height = `${spriteHeight}px`;
     spriteContext.imageSmoothingEnabled = false;
 
-    drawFoodIcon();
+    drawFoodIcon(pet.food);
 
     await Promise.all(
       Object.entries(pet.animations).map(async ([state, definition]) => {
@@ -248,15 +248,11 @@ function wireInteractions() {
     }
   });
 
-  // Right-click drops a snack for this particular pet. A modifier opens the
-  // full menu (Play, Sleep/Wake, Stats, Quit) without feeding.
+  // Right-click opens this pet's action menu: Feed, Run, Sleep/Wake, Play,
+  // Jump, Stats and Quit. The snack itself is one of the menu actions.
   petLayer.addEventListener('contextmenu', (event) => {
     event.preventDefault();
-    if (event.shiftKey || event.metaKey || event.ctrlKey) {
-      api.action({ type: 'context-menu' });
-      return;
-    }
-    api.action({ type: 'feed' });
+    api.action({ type: 'context-menu' });
   });
 
   // The ball is a separate draggable object during play.
@@ -307,13 +303,21 @@ function spawnHearts() {
 }
 
 // ---------------------------------------------------------------------------
-// Tiny pixel-art drumstick drawn once, so feeding needs no extra asset.
+// Tiny pixel-art food drawn once per kind, so feeding needs no extra asset.
+// The pack's pet.json picks which one drops: meat, fish, grass or seeds.
 // ---------------------------------------------------------------------------
 
-function drawFoodIcon() {
+function drawFoodIcon(type) {
   foodContext.imageSmoothingEnabled = false;
   foodContext.clearRect(0, 0, 16, 16);
 
+  if (type === 'fish') drawFishIcon();
+  else if (type === 'grass') drawGrassIcon();
+  else if (type === 'seeds') drawSeedsIcon();
+  else drawMeatIcon();
+}
+
+function drawMeatIcon() {
   const outline = '#3a2a24';
   const meat = '#b5573b';
   const meatLight = '#e08a63';
@@ -336,6 +340,74 @@ function drawFoodIcon() {
   foodContext.fillStyle = boneShadow;
   foodContext.fillRect(4, 8, 1, 1);
   foodContext.fillRect(3, 11, 1, 1);
+}
+
+function drawFishIcon() {
+  const outline = '#22313d';
+  const body = '#6fb6d8';
+  const belly = '#cfeaf5';
+  const fin = '#3f87ab';
+
+  foodContext.fillStyle = outline;
+  pixelEllipse(foodContext, 8, 8, 5.4, 3.4, outline);
+  foodContext.fillRect(11, 4, 3, 8);
+  foodContext.fillRect(12, 5, 2, 6);
+  foodContext.fillRect(13, 6, 1, 4);
+
+  pixelEllipse(foodContext, 8, 8, 4.4, 2.6, body);
+  pixelEllipse(foodContext, 7, 9.2, 3.4, 1.4, belly);
+  foodContext.fillStyle = fin;
+  foodContext.fillRect(8, 5, 2, 1);
+  foodContext.fillRect(7, 11, 2, 1);
+
+  foodContext.fillStyle = outline;
+  foodContext.fillRect(5, 7, 1, 1);
+  foodContext.fillRect(4, 6, 1, 1);
+}
+
+function drawGrassIcon() {
+  const outline = '#274d2b';
+  const blade = '#63b04f';
+  const bladeLight = '#8fd06a';
+
+  // A small tuft of blades, each drawn as a stacked line from the ground up.
+  const blades = [
+    [4, 12, 2, 4, blade],
+    [6, 12, 6, 2, bladeLight],
+    [8, 12, 9, 3, blade],
+    [10, 12, 12, 5, bladeLight],
+    [12, 12, 14, 8, blade],
+  ];
+
+  for (const [x1, y1, x2, y2, color] of blades) {
+    const steps = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1));
+    for (let i = 0; i <= steps; i += 1) {
+      const x = Math.round(x1 + ((x2 - x1) * i) / steps);
+      const y = Math.round(y1 + ((y2 - y1) * i) / steps);
+      foodContext.fillStyle = outline;
+      foodContext.fillRect(x - 1, y, 2, 2);
+      foodContext.fillStyle = color;
+      foodContext.fillRect(x, y, 1, 1);
+    }
+  }
+
+  foodContext.fillStyle = '#8a6a45';
+  foodContext.fillRect(3, 12, 10, 2);
+}
+
+function drawSeedsIcon() {
+  const outline = '#4a3a26';
+  const seed = '#d9b877';
+  const seedLight = '#f0dba6';
+
+  for (const [x, y] of [[5, 9], [9, 6], [11, 10], [7, 12]]) {
+    pixelEllipse(foodContext, x, y, 1.9, 1.5, outline);
+    pixelEllipse(foodContext, x, y, 1.2, 0.9, seed);
+    foodContext.fillStyle = seedLight;
+    foodContext.fillRect(x, y - 1, 1, 1);
+    foodContext.fillStyle = '#6b4f2a';
+    foodContext.fillRect(x - 1, y + 1, 1, 1);
+  }
 }
 
 function pixelEllipse(context, cx, cy, rx, ry, color) {

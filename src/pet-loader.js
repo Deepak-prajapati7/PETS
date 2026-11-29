@@ -13,6 +13,8 @@ const path = require('node:path');
 const { REQUIRED_ANIMATIONS } = require('./pet-engine');
 
 const DEFAULT_PETS_DIR = path.join(__dirname, '..', 'pets');
+const FOOD_TYPES = Object.freeze(['meat', 'fish', 'grass', 'seeds']);
+const DEFAULT_FOOD = 'meat';
 const SAFE_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const SAFE_FILE = /^[a-z0-9][a-z0-9._-]*\.png$/i;
 
@@ -94,6 +96,14 @@ function validatePet(raw, options = {}) {
   }
   if (scale > 12) throw new Error('"scale" must be 12 or less');
 
+  let food = DEFAULT_FOOD;
+  if (raw.food !== undefined) {
+    if (typeof raw.food !== 'string' || !FOOD_TYPES.includes(raw.food)) {
+      throw new Error(`"food" must be one of ${FOOD_TYPES.join(', ')}`);
+    }
+    food = raw.food;
+  }
+
   let bottomPadding = 8;
   if (raw.bottomPadding !== undefined) {
     const padding = Number(raw.bottomPadding);
@@ -162,6 +172,7 @@ function validatePet(raw, options = {}) {
     frameHeight,
     scale,
     bottomPadding,
+    food,
     animations,
     directory,
   };
@@ -224,6 +235,8 @@ function getWindowSize(pet) {
 
 module.exports = {
   DEFAULT_PETS_DIR,
+  FOOD_TYPES,
+  DEFAULT_FOOD,
   REQUIRED_ANIMATIONS,
   petsDirectory,
   listPetIds,
