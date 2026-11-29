@@ -386,8 +386,8 @@ reset the clock, 20 second poll). Change them there; the engine itself only
 shows the bubble via `PetEngine.remind()`.
 
 `npm run smoke` prints a temp folder containing `idle-cat.png`, `idle-dog.png`,
-`food.png`, `feeding.png`, `playing.png`, `sleeping.png`, `hungry.png`,
-`happy.png` and a JSON state report. It uses a throwaway data folder, so it will
+`food.png`, `feeding.png`, `feeding-right.png`, `playing.png`, `sleeping.png`,
+`hungry.png`, `happy.png`, `stats.png` and a JSON state report. It uses a throwaway data folder, so it will
 not touch your saved pets.
 
 ### Project structure
@@ -433,6 +433,22 @@ desktop-pets/
 The engine is intentionally free of Electron and DOM code. It owns behavior,
 physics and stats; the main process applies window positions and click-through;
 the renderer draws snapshots. This is what makes the game rules easy to test.
+
+### Desktop cost
+
+Pets are meant to sit on a desktop for hours, so idling is close to free:
+
+- the simulation runs at 25 steps per second, and a pet only moves its window
+  when the rounded position actually changes;
+- the main process sends a snapshot only when something visible changed (state,
+  sprite offset, bubble, food, ball), so a sitting pet sends no IPC at all;
+- the renderer draws on the next sprite frame (3-8 per second) instead of
+  requesting 60 animation frames per second;
+- the hover scan only reruns when the cursor or a pet moved, and it is skipped
+  entirely while the pets are hidden from the tray.
+
+Keep that in mind when adding per-frame work: anything running every tick is
+multiplied by every open pet and every display refresh.
 
 ### Publishing to npm
 
