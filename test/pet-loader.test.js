@@ -50,6 +50,28 @@ test('the cat pack exposes metadata and a window size', () => {
   });
 });
 
+test('each bundled pet declares the food it eats', () => {
+  const foods = Object.fromEntries(
+    ['cat', 'dog', 'elephant', 'lion'].map((id) => [id, loadPet(id).food])
+  );
+  assert.deepEqual(foods, { cat: 'fish', dog: 'meat', elephant: 'grass', lion: 'meat' });
+});
+
+test('food defaults to meat and rejects unknown kinds', () => {
+  const base = {
+    frameWidth: 32,
+    frameHeight: 32,
+    scale: 2,
+    animations: Object.fromEntries(
+      REQUIRED_ANIMATIONS.map((name) => [name, { file: `${name}.png`, frames: 1, fps: 4 }])
+    ),
+  };
+
+  assert.equal(validatePet(base, { id: 'plain' }).food, 'meat');
+  assert.equal(validatePet({ ...base, food: 'grass' }, { id: 'grazing' }).food, 'grass');
+  assert.throws(() => validatePet({ ...base, food: 'pizza' }, { id: 'picky' }), /food/);
+});
+
 test('unknown and unsafe pet names are rejected clearly', () => {
   assert.throws(() => loadPet('unicorn'), /not installed/);
   assert.throws(() => loadPet('../cat'), /invalid pet name/);

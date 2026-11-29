@@ -176,8 +176,9 @@ Hunger and happiness are both `0-100`.
   every 70 seconds. Sleeping slows both by 80%.
 - Hunger below 30 makes the pet look hungry, occasionally play its hungry
   animation, and show a small speech bubble.
-- Feeding adds 35 hunger. Playing adds happiness, and petting gives a tiny
-  boost.
+- Feeding adds 35 hunger, and the snack is the pet's own food: fish for the
+  cat, meat for the dog and lion, grass for the elephant. Playing adds
+  happiness, jumping gives a tiny boost, and petting gives another.
 - Stats are saved every 15 seconds and on quit. After the app was closed, the
   pet loses at most 55 hunger and 45 happiness, based on elapsed time and capped
   at 7 days. Stats never go below zero - pets cannot die.

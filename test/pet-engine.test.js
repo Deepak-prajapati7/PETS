@@ -219,6 +219,51 @@ test('feeding is ignored while already eating', () => {
   assert.equal(engine.feed(now()), false);
 });
 
+test('running moves faster than walking and settles back to idle', () => {
+  const walk = setup({ random: 0.8 });
+  walk.engine.startWalk(walk.now(), 1);
+  const walkStart = walk.engine.x;
+  walk.advance(1000, 100);
+  const walked = walk.engine.x - walkStart;
+
+  const run = setup({ random: 0.8 });
+  assert.equal(run.engine.run(run.now()), true);
+  assert.equal(run.engine.running, true);
+  const runStart = run.engine.x;
+  run.advance(1000, 100);
+  const ran = run.engine.x - runStart;
+
+  assert.ok(ran > walked * 2, `expected running (${ran}) to be much faster than walking (${walked})`);
+
+  run.advance(6000, 100);
+  assert.equal(run.engine.running, false);
+  assert.equal(run.engine.state, STATES.IDLE);
+});
+
+test('jumping lifts the pet off the ground and lands again', () => {
+  const { engine, now, advance } = setup();
+  const groundY = engine.groundY;
+
+  assert.equal(engine.jump(now()), true);
+  assert.equal(engine.jumping, true);
+
+  const airborne = advance(150, 50);
+  assert.ok(airborne.y < groundY, 'expected the pet window to rise');
+
+  const landed = advance(2000, 50);
+  assert.equal(engine.jumping, false);
+  assert.equal(landed.y, groundY);
+  assert.ok(landed.stats.happiness >= 80);
+});
+
+
+test('jumping and running are ignored while the pet is being dragged', () => {
+  const { engine, now } = setup();
+  engine.pickUp(now());
+  assert.equal(engine.jump(now()), false);
+  assert.equal(engine.run(now()), false);
+});
+
 test('play spawns a bouncing ball, chases it and ends happy', () => {
   const { engine, now, advance } = setup({ stats: { hunger: 70, happiness: 60 } });
   assert.equal(engine.play(now()), true);

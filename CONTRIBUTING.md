@@ -158,11 +158,13 @@ debugging a pack.
 
 ### 6. Exercise every state
 
-Right-click the pet to drop a snack, then Shift-right-click and use the menu:
+Right-click the pet to open its menu and try every action:
 
-- **Feed** - watch the pet-specific food drop, the walk to it, and the eat/happy animations.
-- **Play** - watch the chase, then drag the ball around yourself.
-- **Sleep/Wake** - check the sleep loop and the Zzz effect.
+- **Feed** - watch the pack's own food (meat, fish, grass or seeds) drop, the walk to it, and the eat/happy animations.
+- **Sleep / Wake** - check the sleep loop and the Zzz effect.
+- **Running** - the pet should sprint across the screen, then settle back to idle.
+- **Playing** - watch the chase, then drag the ball around yourself.
+- **Jumping** - the pet should hop off the ground and land with a happy bounce.
 - **Click the pet** - hearts and the happy reaction.
 - **Drag the pet** - pick it up, drop it, and make sure it falls to the floor.
 

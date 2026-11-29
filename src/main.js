@@ -806,6 +806,7 @@ function setupIpc() {
         frameHeight: pet.frameHeight,
         scale: pet.scale,
         bottomPadding: pet.bottomPadding,
+        food: pet.food,
         animations: pet.animations,
       },
       windowSize: entry.windowSize,
