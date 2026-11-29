@@ -714,15 +714,35 @@ function showPetMenu(entry) {
       },
     },
     {
-      label: 'Play',
+      label: 'Sleep',
+      enabled: !sleeping,
+      click: () => {
+        entry.engine.startSleep(Date.now());
+      },
+    },
+    {
+      label: 'Wake',
+      enabled: sleeping,
+      click: () => {
+        entry.engine.wake(Date.now());
+      },
+    },
+    {
+      label: 'Running',
+      click: () => {
+        entry.engine.run(Date.now());
+      },
+    },
+    {
+      label: 'Playing',
       click: () => {
         if (entry.engine.play(Date.now())) saveAllPets();
       },
     },
     {
-      label: sleeping ? 'Wake' : 'Sleep',
+      label: 'Jumping',
       click: () => {
-        entry.engine.toggleSleep(Date.now());
+        entry.engine.jump(Date.now());
       },
     },
     { type: 'separator' },
@@ -805,6 +825,10 @@ function setupIpc() {
         if (ok) saveAllPets();
         return { ok };
       }
+      case 'run':
+        return { ok: entry.engine.run(now) };
+      case 'jump':
+        return { ok: entry.engine.jump(now) };
       case 'play': {
         const ok = entry.engine.play(now);
         if (ok) saveAllPets();

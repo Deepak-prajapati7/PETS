@@ -21,7 +21,7 @@ test('the bundled pet packs are valid', () => {
   assert.deepEqual(errors, []);
   assert.deepEqual(
     pets.map((pet) => pet.id),
-    ['cat', 'dog', 'elephant', 'lion', 'parrot']
+    ['cat', 'dog', 'elephant', 'lion']
   );
 
   for (const pet of pets) {

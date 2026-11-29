@@ -327,35 +327,7 @@ const LION = {
   brow: '#c98f3f',
 };
 
-const PARROT = {
-  fur: '#3fae62',
-  furDark: '#2b8a4b',
-  furLight: '#7ad48f',
-  belly: '#d7f0a4',
-  outline: '#23303a',
-  eye: '#1a2128',
-  shine: '#ffffff',
-  nose: null,
-  earInner: null,
-  stripe: null,
-  whisker: null,
-  tongue: '#e8738a',
-  ears: 'crest',
-  crest: '#f26d5b',
-  tail: 'feather',
-  tailFeather: '#2b8a4b',
-  wings: true,
-  wing: '#2f9e57',
-  wingLight: '#f2c14e',
-  leg: '#f2b13a',
-  thinLegs: true,
-  muzzle: '#7ad48f',
-  brow: '#2b8a4b',
-  beak: true,
-  beakColor: '#f2b13a',
-};
-
-const STYLES = { cat: CAT, dog: DOG, elephant: ELEPHANT, lion: LION, parrot: PARROT };
+const STYLES = { cat: CAT, dog: DOG, elephant: ELEPHANT, lion: LION };
 
 // ---------------------------------------------------------------------------
 // Drawing pieces
