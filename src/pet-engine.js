@@ -31,6 +31,10 @@ const TUNING = Object.freeze({
   idleMinMs: 2600,
   idleMaxMs: 6000,
   walkSpeed: 46, // screen pixels per second
+  runSpeed: 210, // screen pixels per second while sprinting
+  runMinMs: 1800,
+  runMaxMs: 4200,
+  jumpVelocity: 620, // upward pixels per second for a hop
   feedWalkSpeed: 110, // stage pixels per second while walking to food
   playChaseSpeed: 165,
   sleepMinMs: 18000,
@@ -193,6 +197,8 @@ class PetEngine {
     this.bubble = null;
     this.dragging = false;
     this.falling = false;
+    this.running = false;
+    this.jumping = false;
     this.velocityY = 0;
   }
 
@@ -261,6 +267,11 @@ class PetEngine {
       return;
     }
 
+    if (this.jumping) {
+      this.updateJumping(now, dt);
+      return;
+    }
+
     switch (this.state) {
       case STATES.SLEEP:
         if (now >= this.stateUntil) this.wake(now);
@@ -318,7 +329,8 @@ class PetEngine {
 
   updateWalk(now, dt) {
     const direction = this.state === STATES.WALK_RIGHT ? 1 : -1;
-    this.x = this.clampX(this.x + direction * TUNING.walkSpeed * (dt / 1000));
+    const speed = this.running ? TUNING.runSpeed : TUNING.walkSpeed;
+    this.x = this.clampX(this.x + direction * speed * (dt / 1000));
 
     const minX = this.bounds.x;
     const maxX = this.bounds.x + this.bounds.width - this.windowSize.width;
@@ -330,6 +342,7 @@ class PetEngine {
     }
 
     if (now >= this.stateUntil) {
+      this.running = false;
       this.startIdle(now, randomBetween(this.random, 1800, 4200));
     }
   }
@@ -382,6 +395,58 @@ class PetEngine {
     this.nextDecisionAt = this.stateUntil;
   }
 
+  /**
+   * Sprint across the screen until the run timer expires, then settle back into
+   * idle. Reuses the walk animations, only faster.
+   */
+  run(now = this.now()) {
+    if (this.dragging || this.falling || this.jumping) return false;
+    if (this.state === STATES.EAT) return false;
+
+    this.food = null;
+    this.ball = null;
+    this.running = true;
+    const direction = this.random() < 0.5 ? -1 : 1;
+    this.startWalk(now, direction);
+    this.stateUntil = now + randomBetween(this.random, TUNING.runMinMs, TUNING.runMaxMs);
+    this.nextDecisionAt = this.stateUntil;
+    this.setBubble('Zoom!', now, 1200);
+    return true;
+  }
+
+  /**
+   * Hop straight up and fall back to the ground. The window itself moves, so
+   * the sprite only plays a happy face while airborne.
+   */
+  jump(now = this.now()) {
+    if (this.dragging || this.falling || this.jumping) return false;
+    if (this.y < this.groundY) return false;
+
+    this.food = null;
+    this.ball = null;
+    this.running = false;
+    this.jumping = true;
+    this.velocityY = -TUNING.jumpVelocity;
+    this.setState(STATES.HAPPY, now, TUNING.happyReactionMs * 2);
+    this.setBubble('Boing!', now, 900);
+    return true;
+  }
+
+  updateJumping(now, dt) {
+    const seconds = dt / 1000;
+    this.velocityY += TUNING.fallGravity * seconds;
+    this.y += this.velocityY * seconds;
+
+    if (this.y >= this.groundY) {
+      this.y = this.groundY;
+      this.velocityY = 0;
+      this.jumping = false;
+      this.setState(STATES.HAPPY, now, TUNING.happyReactionMs);
+      this.stats.happiness = clamp(this.stats.happiness + 2, 0, 100);
+      this.setBubble('Wheee!', now, 1000);
+    }
+  }
+
   flip(direction, now) {
     const nextState = direction >= 0 ? STATES.WALK_RIGHT : STATES.WALK_LEFT;
     if (this.state === nextState) return;
@@ -424,6 +489,7 @@ class PetEngine {
     if (this.dragging || this.falling) return false;
     this.food = null;
     this.ball = null;
+    this.running = false;
     this.innerX = this.centeredInnerX();
     this.setState(STATES.SLEEP, now, randomBetween(this.random, TUNING.sleepMinMs, TUNING.sleepMaxMs));
     if (!options.silent) this.setBubble('Zzz...', now, 3200);
@@ -432,6 +498,7 @@ class PetEngine {
 
   wake(now = this.now()) {
     if (this.state !== STATES.SLEEP) return false;
+    this.running = false;
     this.startIdle(now, randomBetween(this.random, 1200, 2600));
     return true;
   }
@@ -447,8 +514,9 @@ class PetEngine {
 
   /** Drop a snack into the stage. The pet walks over, then eats it. */
   feed(now = this.now()) {
-    if (this.dragging || this.falling) return false;
+    if (this.dragging || this.falling || this.jumping) return false;
     if (this.state === STATES.EAT || this.food) return false;
+    this.running = false;
     if (this.state === STATES.PLAY) {
       this.ball = null;
     }
@@ -523,8 +591,9 @@ class PetEngine {
 
   /** Spawn a bouncing ball and chase it for a while. */
   play(now = this.now()) {
-    if (this.dragging || this.falling) return false;
+    if (this.dragging || this.falling || this.jumping) return false;
     if (this.state === STATES.PLAY) return false;
+    this.running = false;
 
     this.food = null;
     this.ball = {
@@ -663,6 +732,8 @@ class PetEngine {
     if (this.dragging) return false;
     this.dragging = true;
     this.falling = false;
+    this.jumping = false;
+    this.running = false;
     this.velocityY = 0;
     this.food = null;
     this.ball = null;
@@ -730,6 +801,8 @@ class PetEngine {
       sleeping: this.state === STATES.SLEEP,
       dragging: this.dragging,
       falling: this.falling,
+      running: this.running,
+      jumping: this.jumping,
       hungry: hunger <= TUNING.hungerThreshold,
       bubble: this.bubble && now < this.bubble.until ? { text: this.bubble.text } : null,
       food: this.food
