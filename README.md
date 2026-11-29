@@ -272,6 +272,9 @@ placeholder packs. See [CONTRIBUTING.md](CONTRIBUTING.md) for the PR checklist.
 - **Tray icons** on GNOME need an AppIndicator extension such as
   `gnome-shell-extension-appindicator`. On distributions without a tray, use a
   pet's Shift-right-click **Quit** menu instead.
+- **Break reminders** read the system idle time from Electron's `powerMonitor`.
+  Some Wayland compositors report no idle time, which turns the reminders off
+  for that session; an X11/XWayland session restores them.
 - Electron's usual Linux runtime libraries are required (`libnss3`,
   `libatk-bridge2.0-0`, `libgtk-3-0`, etc.). Most desktop distributions already
   have them.
@@ -324,6 +327,11 @@ npm start -- --pets cat dog
 npm test        # engine, persistence and pet-loader unit tests
 npm run smoke   # launches real Electron windows, feeds/plays, captures screenshots
 ```
+
+The break reminder timings live in the `BREAK` object at the top of
+`src/main.js` (50 minutes of use, repeat every 30 minutes, 5 idle minutes to
+reset the clock, 20 second poll). Change them there; the engine itself only
+shows the bubble via `PetEngine.remind()`.
 
 `npm run smoke` prints a temp folder containing `idle-cat.png`, `idle-dog.png`,
 `food.png`, `feeding.png`, `playing.png`, `sleeping.png`, `hungry.png`,
@@ -411,4 +419,3 @@ License.
 ## License
 
 [MIT](LICENSE) © 2026 desktop-pets contributors
-# PETS
