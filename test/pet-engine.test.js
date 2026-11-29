@@ -362,6 +362,46 @@ test('a sleeping pet wakes up on its own after the nap timer', () => {
   assert.equal(engine.sleeping, false);
 });
 
+test('sleeping during a jump lands the pet instead of leaving it floating', () => {
+  const { engine, now, advance } = setup();
+  assert.equal(engine.jump(now()), true);
+  advance(120, 20);
+  assert.ok(engine.y < engine.groundY, 'expected the pet to be airborne');
+
+  assert.equal(engine.startSleep(now()), true);
+  assert.equal(engine.sleeping, true);
+  assert.equal(engine.jumping, false);
+  assert.equal(engine.y, engine.groundY);
+
+  advance(500);
+  assert.equal(engine.y, engine.groundY);
+  assert.equal(engine.sleeping, true);
+});
+
+test('waking up clears the sleep bubble', () => {
+  const { engine, now } = setup();
+  engine.startSleep(now());
+  assert.match(engine.getSnapshot(now()).bubble.text, /Zzz/i);
+
+  assert.equal(engine.wake(now()), true);
+  assert.equal(engine.getSnapshot(now()).bubble, null);
+});
+
+test('the idle hunger reminder respects its cooldown', () => {
+  const { engine, now, advance } = setup({ stats: { hunger: 10, happiness: 70 } });
+  engine.startIdle(now(), 60_000);
+
+  advance(100);
+  assert.match(engine.getSnapshot(now()).bubble.text, /hungry/i);
+
+  // The bubble itself lasts 4 seconds; the reminder must not reappear straight
+  // after it disappears.
+  advance(4_200);
+  assert.equal(engine.getSnapshot(now()).bubble, null);
+  advance(2_000);
+  assert.equal(engine.getSnapshot(now()).bubble, null);
+});
+
 // ---------------------------------------------------------------------------
 // Dragging and dropping
 // ---------------------------------------------------------------------------

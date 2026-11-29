@@ -200,6 +200,8 @@ class PetEngine {
     this.running = false;
     this.jumping = false;
     this.velocityY = 0;
+    // Horizontal sprite spans of the other pets, supplied by the main process.
+    this.obstacles = [];
   }
 
   get sleeping() {
@@ -231,6 +233,25 @@ class PetEngine {
   setPosition(x, y) {
     this.x = this.clampX(x);
     this.y = this.clampY(y);
+  }
+
+  /** Screen rectangle the sprite currently occupies. */
+  getSpriteRect() {
+    const top = this.y + this.windowSize.height - this.bottomPadding - this.spriteHeight;
+    return {
+      left: this.x + this.innerX,
+      right: this.x + this.innerX + this.spriteWidth,
+      top,
+      bottom: top + this.spriteHeight,
+    };
+  }
+
+  /**
+   * Other pets' sprite rectangles. Walking pets turn around instead of walking
+   * through them, so two pets never stand inside the same pixels.
+   */
+  setObstacles(rects) {
+    this.obstacles = Array.isArray(rects) ? rects : [];
   }
 
   // -------------------------------------------------------------------------
@@ -321,6 +342,9 @@ class PetEngine {
       now - this.lastHungryAt > TUNING.hungerWarningCooldownMs &&
       !this.bubble
     ) {
+      // Stamp the cooldown here too, otherwise the reminder reappears as soon
+      // as the 4 second bubble expires.
+      this.lastHungryAt = now;
       this.setBubble("I'm hungry...", now, 4000);
     }
 
@@ -330,7 +354,15 @@ class PetEngine {
   updateWalk(now, dt) {
     const direction = this.state === STATES.WALK_RIGHT ? 1 : -1;
     const speed = this.running ? TUNING.runSpeed : TUNING.walkSpeed;
-    this.x = this.clampX(this.x + direction * speed * (dt / 1000));
+    const nextX = this.clampX(this.x + direction * speed * (dt / 1000));
+
+    if (this.bumpsIntoPet(nextX)) {
+      // Turn around at the other pet instead of walking through it.
+      this.flip(-direction, now);
+      return;
+    }
+
+    this.x = nextX;
 
     const minX = this.bounds.x;
     const maxX = this.bounds.x + this.bounds.width - this.windowSize.width;
@@ -345,6 +377,31 @@ class PetEngine {
       this.running = false;
       this.startIdle(now, randomBetween(this.random, 1800, 4200));
     }
+  }
+
+  /** True when moving to `nextX` would overlap another pet's sprite more. */
+  bumpsIntoPet(nextX) {
+    if (this.obstacles.length === 0) return false;
+    const margin = 4;
+    const spriteTop = this.y + this.windowSize.height - this.bottomPadding - this.spriteHeight;
+    const currentLeft = this.x + this.innerX;
+    const currentRight = currentLeft + this.spriteWidth;
+    const nextLeft = nextX + this.innerX;
+    const nextRight = nextLeft + this.spriteWidth;
+
+    for (const rect of this.obstacles) {
+      if (!rect || !Number.isFinite(rect.left) || !Number.isFinite(rect.right)) continue;
+      // Ignore pets that are clearly above or below this one (e.g. mid-jump).
+      if (Number.isFinite(rect.top) && Number.isFinite(rect.bottom)) {
+        if (rect.bottom <= spriteTop + margin || rect.top >= spriteTop + this.spriteHeight) continue;
+      }
+
+      const currentOverlap = Math.min(currentRight, rect.right) - Math.max(currentLeft, rect.left);
+      const nextOverlap = Math.min(nextRight, rect.right) - Math.max(nextLeft, rect.left);
+      if (nextOverlap > 0 && nextOverlap > currentOverlap) return true;
+    }
+
+    return false;
   }
 
   // -------------------------------------------------------------------------
@@ -490,6 +547,11 @@ class PetEngine {
     this.food = null;
     this.ball = null;
     this.running = false;
+    // A hop cannot survive a nap: land the pet before it lies down, or it
+    // would sleep floating above the desktop.
+    this.jumping = false;
+    this.velocityY = 0;
+    this.y = this.groundY;
     this.innerX = this.centeredInnerX();
     this.setState(STATES.SLEEP, now, randomBetween(this.random, TUNING.sleepMinMs, TUNING.sleepMaxMs));
     if (!options.silent) this.setBubble('Zzz...', now, 3200);
@@ -499,6 +561,8 @@ class PetEngine {
   wake(now = this.now()) {
     if (this.state !== STATES.SLEEP) return false;
     this.running = false;
+    // Do not leave a freshly woken pet saying "Zzz...".
+    this.bubble = null;
     this.startIdle(now, randomBetween(this.random, 1200, 2600));
     return true;
   }

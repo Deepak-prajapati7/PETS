@@ -138,6 +138,11 @@ async function start() {
   startTimers();
   startupComplete = true;
 
+  // Keep pets on screen when the work area changes (resolution, Dock, monitor),
+  // instead of stranding a window outside the new desktop.
+  screen.on('display-metrics-changed', refreshBounds);
+  screen.on('display-removed', refreshBounds);
+
   if (pendingPetRequests.length) {
     addPets(pendingPetRequests);
     pendingPetRequests = [];
@@ -222,8 +227,10 @@ function findSpawnX(defaultX, windowSize, bounds) {
   const width = windowSize.width;
   const maxX = bounds.x + bounds.width - width;
   const occupied = [...entries.values()].map((entry) => entry.engine.x);
-  const minimumGap = Math.round(width * 0.6);
-  const step = Math.round(width * 0.7);
+  // Gap between window left edges so whole windows stay clear of each other.
+  // Using a fraction of the width made pets spawn stacked on top of one another.
+  const minimumGap = width + 16;
+  const step = width + 16;
 
   // The first pet belongs in the middle; later pets fan out around it.
   if (occupied.every((x) => Math.abs(x - defaultX) >= minimumGap)) {
@@ -345,8 +352,22 @@ function startTimers() {
 
   behaviorTimer = setInterval(() => {
     const now = Date.now();
+
+    // Share every pet's current sprite rectangle so walkers can turn around
+    // instead of walking through each other.
+    const rects = new Map();
+    for (const entry of entries.values()) {
+      if (entry.win && !entry.win.isDestroyed()) rects.set(entry.name, entry.engine.getSpriteRect());
+    }
+
     for (const entry of entries.values()) {
       if (!entry.win || entry.win.isDestroyed()) continue;
+
+      const others = [];
+      for (const [name, rect] of rects) {
+        if (name !== entry.name) others.push(rect);
+      }
+      entry.engine.setObstacles(others);
 
       const snapshot = entry.engine.tick(now);
 
@@ -368,6 +389,18 @@ function startTimers() {
   hoverTimer = setInterval(updateHoverState, 45);
   saveTimer = setInterval(saveAllPets, 15000);
   breakTimer = setInterval(checkBreakReminder, BREAK.pollMs);
+}
+
+/** Re-apply each pet's work area after a display change. */
+function refreshBounds() {
+  for (const entry of entries.values()) {
+    if (!entry.win || entry.win.isDestroyed()) continue;
+    const display = screen.getDisplayMatching(entry.win.getBounds());
+    entry.engine.setBounds(display.workArea);
+    if (!hidden && !dragState) {
+      entry.win.setPosition(Math.round(entry.engine.x), Math.round(entry.engine.y), false);
+    }
+  }
 }
 
 function saveAllPets() {
