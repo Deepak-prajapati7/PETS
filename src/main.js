@@ -43,6 +43,11 @@ const SMOKE = process.env.DESKTOP_PETS_SMOKE === '1';
 // size is fixed so it never covers more of the desktop than the card itself.
 const STATS_SIZE = Object.freeze({ width: 288, height: 152 });
 
+// 25 simulation steps per second is plenty for sprites that animate at 3-8
+// fps, and it keeps weak machines from spending all their time in IPC.
+const BEHAVIOR_INTERVAL_MS = 40;
+const HOVER_INTERVAL_MS = 60;
+
 // Break nudges: a long uninterrupted stretch at the screen makes every pet
 // suggest a pause. Five quiet minutes of keyboard/mouse count as a break and
 // restart the clock, so the reminder is about continuous use, not uptime.
@@ -69,6 +74,7 @@ let behaviorTimer = null;
 let hoverTimer = null;
 let saveTimer = null;
 let dragState = null;
+let lastHoverKey = '';
 let statsWindow = null;
 let statsPetName = null;
 let breakTimer = null;
@@ -214,6 +220,10 @@ function addPets(names) {
       ready: false,
       interactive: false,
       masks: new Map(),
+      // Cached last values keep the loop from touching the window or the
+      // renderer when nothing visible changed.
+      lastPosition: { x: Math.round(engine.x), y: Math.round(engine.y) },
+      lastSentSignature: null,
       readyPromise: null,
       resolveReady: null,
     };
@@ -223,6 +233,9 @@ function addPets(names) {
     added += 1;
   }
 
+  // A pet added under a still cursor must get its hover state on the next
+  // scan instead of waiting for the mouse to move.
+  lastHoverKey = '';
   rebuildTrayMenu();
   return added;
 }
@@ -382,21 +395,57 @@ function startTimers() {
       if (!hidden) {
         const targetX = Math.round(snapshot.x);
         const targetY = Math.round(snapshot.y);
-        const [currentX, currentY] = entry.win.getPosition();
-        if (currentX !== targetX || currentY !== targetY) {
+        const last = entry.lastPosition;
+        if (!last || last.x !== targetX || last.y !== targetY) {
           entry.win.setPosition(targetX, targetY, false);
+          entry.lastPosition = { x: targetX, y: targetY };
         }
       }
 
-      if (!entry.win.webContents.isDestroyed()) {
+      // A sitting pet sends nothing: only a visible change wakes its renderer.
+      // This is the difference between one IPC message per pet per 40 ms and a
+      // handful per minute while the pack is idling.
+      const signature = snapshotSignature(snapshot);
+      if (
+        !hidden &&
+        signature !== entry.lastSentSignature &&
+        !entry.win.webContents.isDestroyed()
+      ) {
         entry.win.webContents.send('pet:state', snapshot);
+        entry.lastSentSignature = signature;
       }
     }
-  }, 32);
+  }, BEHAVIOR_INTERVAL_MS);
 
-  hoverTimer = setInterval(updateHoverState, 45);
+  hoverTimer = setInterval(updateHoverState, HOVER_INTERVAL_MS);
   saveTimer = setInterval(saveAllPets, 15000);
   breakTimer = setInterval(checkBreakReminder, BREAK.pollMs);
+}
+
+/**
+ * Everything the renderer draws. Position, stats and interaction flags are
+ * deliberately left out: the window moves itself and the stats card polls its
+ * own snapshot, so sending those would only wake the renderer for nothing.
+ */
+function snapshotSignature(snapshot) {
+  return [
+    snapshot.state,
+    Math.round(snapshot.innerX),
+    snapshot.sleeping ? 1 : 0,
+    snapshot.dragging ? 1 : 0,
+    snapshot.facing,
+    snapshot.bubble ? snapshot.bubble.text : '',
+    snapshot.food
+      ? `food:${Math.round(snapshot.food.x)}:${Math.round(snapshot.food.y)}:${Math.round(
+          snapshot.food.scale * 20
+        )}`
+      : '',
+    snapshot.ball
+      ? `ball:${Math.round(snapshot.ball.x)}:${Math.round(snapshot.ball.y)}:${
+          snapshot.ball.grabbed ? 1 : 0
+        }`
+      : '',
+  ].join('|');
 }
 
 /** Re-apply each pet's work area after a display change. */
@@ -406,7 +455,10 @@ function refreshBounds() {
     const display = screen.getDisplayMatching(entry.win.getBounds());
     entry.engine.setBounds(display.workArea);
     if (!hidden && !dragState) {
-      entry.win.setPosition(Math.round(entry.engine.x), Math.round(entry.engine.y), false);
+      const x = Math.round(entry.engine.x);
+      const y = Math.round(entry.engine.y);
+      entry.win.setPosition(x, y, false);
+      entry.lastPosition = { x, y };
     }
   }
 }
@@ -501,6 +553,12 @@ function updateHoverState() {
   if (hidden || dragState) return;
   const cursor = screen.getCursorScreenPoint();
 
+  // Skip the alpha-mask scan when neither the cursor nor any pet moved or
+  // changed pose: the previous answer must still be right.
+  const key = hoverKey(cursor);
+  if (key === lastHoverKey) return;
+  lastHoverKey = key;
+
   for (const entry of entries.values()) {
     if (!entry.win || entry.win.isDestroyed() || !entry.ready) continue;
 
@@ -510,6 +568,21 @@ function updateHoverState() {
     entry.interactive = over;
     entry.win.setIgnoreMouseEvents(!over, { forward: true });
   }
+}
+
+function hoverKey(cursor) {
+  const parts = [cursor.x, cursor.y];
+  for (const entry of entries.values()) {
+    const engine = entry.engine;
+    parts.push(
+      entry.name,
+      engine.state,
+      Math.round(engine.x),
+      Math.round(engine.y),
+      Math.round(engine.innerX)
+    );
+  }
+  return parts.join(':');
 }
 
 function isCursorOverInteractivePixel(entry, cursor) {
@@ -628,11 +701,10 @@ function tickDrag() {
 
   const cursor = screen.getCursorScreenPoint();
   entry.engine.setPosition(cursor.x - dragState.grabX, cursor.y - dragState.grabY);
-  entry.win.setPosition(
-    Math.round(entry.engine.x),
-    Math.round(entry.engine.y),
-    false
-  );
+  const x = Math.round(entry.engine.x);
+  const y = Math.round(entry.engine.y);
+  entry.win.setPosition(x, y, false);
+  entry.lastPosition = { x, y };
 
   // If the pet hit a screen edge, re-anchor so it does not jump when the
   // cursor comes back.
@@ -724,11 +796,15 @@ function rebuildTrayMenu() {
 function showPets() {
   if (entries.size === 0) return;
   hidden = false;
+  lastHoverKey = '';
   for (const entry of entries.values()) {
     if (!entry.win || entry.win.isDestroyed()) continue;
     entry.win.showInactive();
     entry.win.setIgnoreMouseEvents(true, { forward: true });
     entry.interactive = false;
+    // Force one fresh snapshot and position after being hidden.
+    entry.lastPosition = null;
+    entry.lastSentSignature = null;
   }
   rebuildTrayMenu();
 }

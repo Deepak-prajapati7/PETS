@@ -25,6 +25,9 @@ let animationStartedAt = 0;
 let lastFrame = -1;
 let lastDrawnAnimation = null;
 let ballDragging = false;
+let lastLeft = null;
+let lastFoodKey = '';
+let lastBallKey = '';
 
 const spriteContext = sprite.getContext('2d');
 const foodContext = foodCanvas.getContext('2d');
@@ -157,7 +160,10 @@ function applySnapshot(snapshot) {
   const previous = latestSnapshot;
   latestSnapshot = snapshot;
 
-  petLayer.style.left = `${snapshot.innerX}px`;
+  if (snapshot.innerX !== lastLeft) {
+    petLayer.style.left = `${snapshot.innerX}px`;
+    lastLeft = snapshot.innerX;
+  }
   petLayer.classList.toggle('sleeping', Boolean(snapshot.sleeping));
   petLayer.classList.toggle('dragging', Boolean(snapshot.dragging));
 
@@ -172,25 +178,36 @@ function applySnapshot(snapshot) {
   }
 
   if (snapshot.food) {
-    // The icon is drawn at 28px and shrinks as the pet chews it away.
+    // The icon is drawn at 28px and shrinks as the pet chews it away. Only
+    // touch the DOM when its box actually changed.
     const scale = Math.max(0, snapshot.food.scale === undefined ? 1 : snapshot.food.scale);
-    const iconSize = 28 * scale;
-    foodCanvas.classList.remove('hidden');
-    foodCanvas.style.width = `${iconSize}px`;
-    foodCanvas.style.height = `${iconSize}px`;
-    foodCanvas.style.left = `${snapshot.food.x + snapshot.food.size / 2 - iconSize / 2}px`;
-    foodCanvas.style.top = `${snapshot.food.y + snapshot.food.size - iconSize}px`;
-    foodCanvas.style.opacity = String(Math.min(1, scale * 2));
-  } else {
+    const key = `${snapshot.food.x}:${snapshot.food.y}:${scale}`;
+    if (key !== lastFoodKey) {
+      lastFoodKey = key;
+      const iconSize = 28 * scale;
+      foodCanvas.classList.remove('hidden');
+      foodCanvas.style.width = `${iconSize}px`;
+      foodCanvas.style.height = `${iconSize}px`;
+      foodCanvas.style.left = `${snapshot.food.x + snapshot.food.size / 2 - iconSize / 2}px`;
+      foodCanvas.style.top = `${snapshot.food.y + snapshot.food.size - iconSize}px`;
+      foodCanvas.style.opacity = String(Math.min(1, scale * 2));
+    }
+  } else if (lastFoodKey !== '') {
+    lastFoodKey = '';
     foodCanvas.classList.add('hidden');
   }
 
   if (snapshot.ball) {
-    ball.classList.remove('hidden');
-    ball.style.left = `${snapshot.ball.x - 9}px`;
-    ball.style.top = `${snapshot.ball.y - 9}px`;
-    ball.classList.toggle('grabbed', ballDragging || Boolean(snapshot.ball.grabbed));
-  } else {
+    const key = `${snapshot.ball.x}:${snapshot.ball.y}:${Boolean(snapshot.ball.grabbed)}`;
+    if (key !== lastBallKey) {
+      lastBallKey = key;
+      ball.classList.remove('hidden');
+      ball.style.left = `${snapshot.ball.x - 9}px`;
+      ball.style.top = `${snapshot.ball.y - 9}px`;
+      ball.classList.toggle('grabbed', ballDragging || Boolean(snapshot.ball.grabbed));
+    }
+  } else if (lastBallKey !== '') {
+    lastBallKey = '';
     ball.classList.add('hidden');
     ball.classList.remove('grabbed');
     ballDragging = false;
