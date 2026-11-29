@@ -24,14 +24,18 @@ npx desktop-pets run cat
   reacts to being picked up and dropped.
 - **Hunger and happiness** - stats decay over time, are saved between launches,
   and apply gentle offline decay when you come back.
-- **Interactions** - right-click for Feed, Play, Sleep/Wake, Stats and Quit;
-  click for hearts; drag the pet anywhere on screen and it falls back to the
-  bottom; drag the play ball while the pet chases it.
+- **Break reminders** - after 50 minutes of continuous screen time every pet
+  suggests a break, and repeats the nudge until you actually step away.
+- **Interactions** - right-click drops a snack for that pet; Shift-right-click
+  (Cmd-right-click on macOS) opens Play, Sleep/Wake, Stats and Quit; click for
+  hearts; drag the pet anywhere on screen and it falls back to the bottom; drag
+  the play ball while the pet chases it.
 - **Tray app** - Show/Hide pets, Add pet and Quit from the system tray.
 - **Multiple pets** - `desktop-pets run cat dog` gives each pet its own window
   and its own saved stats.
 - **Pet packs** - add a folder with a `pet.json` and PNG sprite sheets. No code
-  changes required; the starter cat and dog are included.
+  changes required; the starter cat, dog, elephant, lion and parrot are
+  included.
 - **Private by design** - no accounts, telemetry, network calls or remote code.
   Everything runs locally with `contextIsolation`, a sandboxed renderer and a
   small preload bridge.
@@ -61,6 +65,13 @@ More pets:
 npx desktop-pets run cat dog
 ```
 
+Five pets ship with the package: `cat`, `dog`, `elephant`, `lion` and `parrot`.
+Mix them however you like:
+
+```bash
+npx desktop-pets run elephant lion parrot
+```
+
 Or install it globally:
 
 ```bash
@@ -69,8 +80,8 @@ desktop-pets run cat dog
 ```
 
 The command returns immediately. Electron runs detached in the background, so
-you can keep using the terminal. Quit from the tray icon or by right-clicking a
-pet and choosing **Quit**.
+you can keep using the terminal. Quit from the tray icon or by Shift-right-clicking
+a pet and choosing **Quit**.
 
 ### Commands
 
@@ -102,13 +113,22 @@ twice at once.
 | --- | --- |
 | **Click the pet** | A burst of hearts and a happy reaction |
 | **Drag the pet** | Pick it up anywhere on screen; release and it falls back to the bottom |
-| **Right-click the pet** | Feed, Play, Sleep/Wake, Stats, Quit |
-| **Feed** | A drumstick drops in, the pet walks over and eats it, hunger +35 |
+| **Right-click the pet** | A drumstick drops into that pet's window, it walks over and eats it, hunger +35 |
+| **Shift-right-click the pet** | Open the menu: Feed, Play, Sleep/Wake, Stats, Quit |
+| **Feed** (menu) | Same snack drop, without the menu |
 | **Play** | A ball bounces around, the pet chases it, happiness increases; drag the ball yourself to tease it |
 | **Sleep/Wake** | Naps slow stat decay; clicking a sleeping pet wakes it |
 | **Tray: Show/Hide pets** | Hide every pet without quitting |
 | **Tray: Add pet** | Open another installed pet |
 | **Tray: Quit** | Save stats and exit |
+
+### Break reminders
+
+The pets watch how long you have been at the screen. After 50 minutes without a
+pause they pop up a bubble with a gentle break suggestion, and repeat it every
+30 minutes while you keep going. Five idle minutes of keyboard and mouse count
+as a break and restart the clock, so a walk or a coffee counts. The reminder
+never changes stats, wakes a sleeping pet or interrupts eating and play.
 
 ### Stats
 
@@ -251,7 +271,7 @@ placeholder packs. See [CONTRIBUTING.md](CONTRIBUTING.md) for the PR checklist.
   compositor. This is an upstream platform limitation, not a pet setting.
 - **Tray icons** on GNOME need an AppIndicator extension such as
   `gnome-shell-extension-appindicator`. On distributions without a tray, use a
-  pet's right-click **Quit** menu instead.
+  pet's Shift-right-click **Quit** menu instead.
 - Electron's usual Linux runtime libraries are required (`libnss3`,
   `libatk-bridge2.0-0`, `libgtk-3-0`, etc.). Most desktop distributions already
   have them.
@@ -329,7 +349,10 @@ desktop-pets/
 │       └── styles.css
 ├── pets/
 │   ├── cat/
-│   └── dog/
+│   ├── dog/
+│   ├── elephant/
+│   ├── lion/
+│   └── parrot/
 ├── scripts/
 │   ├── generate-placeholder-sprites.js
 │   └── smoke.js
@@ -367,7 +390,7 @@ package.
 
 ## Roadmap
 
-- [ ] More starter pet packs (rabbit, fox, frog, bird)
+- [ ] More starter pet packs (rabbit, fox, frog, panda)
 - [ ] Accessories: hats, beds, toys and seasonal skins
 - [ ] Per-display pets and walking across monitors
 - [ ] Drag-to-feed and a snack inventory

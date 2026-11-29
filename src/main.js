@@ -22,6 +22,7 @@ const {
   Tray,
   ipcMain,
   nativeImage,
+  powerMonitor,
   screen,
   dialog,
 } = require('electron');
@@ -36,6 +37,23 @@ const RENDERER_PATH = path.join(__dirname, 'renderer', 'index.html');
 const TRAY_ICON_PATH = path.join(APP_ROOT, 'assets', 'tray-icon.png');
 const SMOKE = process.env.DESKTOP_PETS_SMOKE === '1';
 
+// Break nudges: a long uninterrupted stretch at the screen makes every pet
+// suggest a pause. Five quiet minutes of keyboard/mouse count as a break and
+// restart the clock, so the reminder is about continuous use, not uptime.
+const BREAK = Object.freeze({
+  reminderAfterMs: 50 * 60 * 1000,
+  idleResetSeconds: 300,
+  repeatMs: 30 * 60 * 1000,
+  pollMs: 20000,
+  bubbleMs: 9000,
+});
+
+const BREAK_MESSAGES = Object.freeze([
+  'Time for a break!',
+  'Stretch your legs!',
+  'Look away from the screen for a minute.',
+]);
+
 /** @type {Map<string, object>} pet id -> entry */
 const entries = new Map();
 const smokeErrors = [];
@@ -45,6 +63,9 @@ let behaviorTimer = null;
 let hoverTimer = null;
 let saveTimer = null;
 let dragState = null;
+let breakTimer = null;
+let continuousActiveSince = null;
+let lastBreakReminderAt = 0;
 let hidden = false;
 let quitting = false;
 let startupComplete = false;
@@ -346,6 +367,7 @@ function startTimers() {
 
   hoverTimer = setInterval(updateHoverState, 45);
   saveTimer = setInterval(saveAllPets, 15000);
+  breakTimer = setInterval(checkBreakReminder, BREAK.pollMs);
 }
 
 function saveAllPets() {
@@ -366,9 +388,55 @@ function clearTimers() {
   if (behaviorTimer) clearInterval(behaviorTimer);
   if (hoverTimer) clearInterval(hoverTimer);
   if (saveTimer) clearInterval(saveTimer);
+  if (breakTimer) clearInterval(breakTimer);
   behaviorTimer = null;
   hoverTimer = null;
   saveTimer = null;
+  breakTimer = null;
+}
+
+// ---------------------------------------------------------------------------
+// Break reminders
+// ---------------------------------------------------------------------------
+
+/**
+ * powerMonitor reports how long the keyboard and mouse have been quiet. If the
+ * user has been at the screen without a real pause for a long stretch, every
+ * pet asks them to take a break; the nudge repeats at a calm interval.
+ */
+function checkBreakReminder() {
+  if (hidden || entries.size === 0) return;
+
+  const now = Date.now();
+  const idleSeconds = powerMonitor.getSystemIdleTime();
+
+  if (idleSeconds >= BREAK.idleResetSeconds) {
+    continuousActiveSince = null;
+    lastBreakReminderAt = 0;
+    return;
+  }
+
+  if (continuousActiveSince === null) {
+    // Start the clock at the last input rather than at this poll.
+    continuousActiveSince = now - idleSeconds * 1000;
+    return;
+  }
+
+  if (now - continuousActiveSince < BREAK.reminderAfterMs) return;
+  if (now - lastBreakReminderAt < BREAK.repeatMs) return;
+
+  lastBreakReminderAt = now;
+  const message = BREAK_MESSAGES[Math.floor(Math.random() * BREAK_MESSAGES.length)];
+  const minutes = Math.round((now - continuousActiveSince) / 60000);
+  console.log(`[desktop-pets] break reminder after ${minutes} minute(s) of screen time`);
+
+  for (const entry of entries.values()) {
+    if (!entry.win || entry.win.isDestroyed()) continue;
+    entry.engine.remind(message, now, BREAK.bubbleMs);
+    if (!entry.win.webContents.isDestroyed()) {
+      entry.win.webContents.send('pet:state', entry.engine.getSnapshot(now));
+    }
+  }
 }
 
 function shutdown() {

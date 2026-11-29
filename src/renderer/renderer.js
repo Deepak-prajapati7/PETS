@@ -248,9 +248,15 @@ function wireInteractions() {
     }
   });
 
+  // Right-click drops a snack for this particular pet. A modifier opens the
+  // full menu (Play, Sleep/Wake, Stats, Quit) without feeding.
   petLayer.addEventListener('contextmenu', (event) => {
     event.preventDefault();
-    api.action({ type: 'context-menu' });
+    if (event.shiftKey || event.metaKey || event.ctrlKey) {
+      api.action({ type: 'context-menu' });
+      return;
+    }
+    api.action({ type: 'feed' });
   });
 
   // The ball is a separate draggable object during play.

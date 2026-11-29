@@ -1,0 +1,20 @@
+{
+  "name": "Lion",
+  "description": "A golden lion with a big mane and an even bigger appetite.",
+  "author": "desktop-pets",
+  "version": "1.0.0",
+  "frameWidth": 48,
+  "frameHeight": 48,
+  "scale": 3,
+  "bottomPadding": 8,
+  "animations": {
+    "idle": { "file": "idle.png", "frames": 6, "fps": 3 },
+    "walk-left": { "file": "walk-left.png", "frames": 6, "fps": 8 },
+    "walk-right": { "file": "walk-right.png", "frames": 6, "fps": 8 },
+    "sleep": { "file": "sleep.png", "frames": 2, "fps": 1.5 },
+    "eat": { "file": "eat.png", "frames": 4, "fps": 6 },
+    "play": { "file": "play.png", "frames": 4, "fps": 7 },
+    "hungry": { "file": "hungry.png", "frames": 2, "fps": 2 },
+    "happy": { "file": "happy.png", "frames": 4, "fps": 7 }
+  }
+}

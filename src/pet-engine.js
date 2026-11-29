@@ -349,6 +349,26 @@ class PetEngine {
     this.bubble = { text, until: now + durationMs };
   }
 
+  /**
+   * Show a message the player did not ask for, such as a break reminder. It
+   * never touches stats and leaves sleep, eating and play alone so a reminder
+   * cannot interrupt an animation that is already running.
+   */
+  remind(text, now = this.now(), durationMs = 9000) {
+    const message = typeof text === 'string' ? text.trim() : '';
+    if (!message || this.dragging || this.falling) return false;
+
+    this.setBubble(message, now, durationMs);
+    if (
+      this.state !== STATES.SLEEP &&
+      this.state !== STATES.EAT &&
+      this.state !== STATES.PLAY
+    ) {
+      this.setState(STATES.HAPPY, now, TUNING.happyReactionMs);
+    }
+    return true;
+  }
+
   startIdle(now, durationMs = randomBetween(this.random, TUNING.idleMinMs, TUNING.idleMaxMs)) {
     this.setState(STATES.IDLE, now, durationMs);
     this.nextDecisionAt = now + durationMs;

@@ -158,7 +158,7 @@ debugging a pack.
 
 ### 6. Exercise every state
 
-Right-click the pet and use:
+Right-click the pet to drop a snack, then Shift-right-click and use the menu:
 
 - **Feed** - watch the food drop, the walk to it, and the eat/happy animations.
 - **Play** - watch the chase, then drag the ball around yourself.

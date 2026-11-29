@@ -282,13 +282,128 @@ const DOG = {
   patch: '#a97950',
 };
 
-const STYLES = { cat: CAT, dog: DOG };
+const ELEPHANT = {
+  fur: '#9aa7b4',
+  furDark: '#7c8a98',
+  furLight: '#c6cfd9',
+  belly: '#e3e9ef',
+  outline: '#2f3540',
+  eye: '#1f242c',
+  shine: '#ffffff',
+  nose: '#8b99a6',
+  earInner: '#c2aab2',
+  stripe: null,
+  whisker: null,
+  tongue: '#d98b9a',
+  ears: 'big',
+  tail: 'tuft',
+  tailTuft: '#7c8a98',
+  muzzle: '#c6cfd9',
+  brow: '#7c8a98',
+  trunk: true,
+  tusk: true,
+  tusks: '#f6efdc',
+};
+
+const LION = {
+  fur: '#e8b25c',
+  furDark: '#c98f3f',
+  furLight: '#ffdda0',
+  belly: '#fdf0d4',
+  outline: '#3a2a24',
+  eye: '#2b1e19',
+  shine: '#ffffff',
+  nose: '#8a5a3d',
+  earInner: '#f0b7a0',
+  stripe: null,
+  whisker: '#7a5b48',
+  tongue: '#e8738a',
+  ears: 'pointy',
+  tail: 'tuft',
+  tailTuft: '#8a5a2a',
+  mane: '#a3601f',
+  maneLight: '#d18b34',
+  muzzle: '#fdf0d4',
+  brow: '#c98f3f',
+};
+
+const PARROT = {
+  fur: '#3fae62',
+  furDark: '#2b8a4b',
+  furLight: '#7ad48f',
+  belly: '#d7f0a4',
+  outline: '#23303a',
+  eye: '#1a2128',
+  shine: '#ffffff',
+  nose: null,
+  earInner: null,
+  stripe: null,
+  whisker: null,
+  tongue: '#e8738a',
+  ears: 'crest',
+  crest: '#f26d5b',
+  tail: 'feather',
+  tailFeather: '#2b8a4b',
+  wings: true,
+  wing: '#2f9e57',
+  wingLight: '#f2c14e',
+  leg: '#f2b13a',
+  thinLegs: true,
+  muzzle: '#7ad48f',
+  brow: '#2b8a4b',
+  beak: true,
+  beakColor: '#f2b13a',
+};
+
+const STYLES = { cat: CAT, dog: DOG, elephant: ELEPHANT, lion: LION, parrot: PARROT };
 
 // ---------------------------------------------------------------------------
 // Drawing pieces
 // ---------------------------------------------------------------------------
 
 function drawTail(frame, style, cx, cy, sway, low) {
+  if (style.tail === 'tuft') {
+    // Lion tail: a thin line ending in a dark tuft.
+    const points = low
+      ? [
+          [cx - 10, cy + 1],
+          [cx - 15, cy + 3],
+        ]
+      : [
+          [cx - 10, cy - 2],
+          [cx - 15, cy - 6 - sway],
+          [cx - 17, cy - 11 - sway * 2],
+        ];
+    frame.polyline(points, style.outline, 4);
+    frame.polyline(points, style.fur, 2);
+    const tip = points[points.length - 1];
+    frame.ellipse(tip[0] - 1, tip[1] - 1, 3.5, 3, style.outline);
+    frame.ellipse(tip[0] - 1, tip[1] - 1, 2.5, 2, style.tailTuft || style.furDark);
+    return;
+  }
+
+  if (style.tail === 'feather') {
+    // Parrot tail: a fan of long feathers.
+    const baseX = cx - 10;
+    const baseY = cy - 2;
+    const feathers = low
+      ? [
+          [-7, 4],
+          [-5, 6],
+          [-2, 6],
+        ]
+      : [
+          [-12, -5 - sway],
+          [-14, -1 - sway],
+          [-11, 4 - sway],
+        ];
+    for (const [dx, dy] of feathers) {
+      frame.line(baseX, baseY, baseX + dx, baseY + dy, style.outline, 3);
+      frame.line(baseX, baseY, baseX + dx, baseY + dy, style.tailFeather || style.furDark, 1.5);
+    }
+    return;
+  }
+
   if (style.tail === 'curl') {
     const points = low
       ? [
@@ -327,10 +442,19 @@ function drawTail(frame, style, cx, cy, sway, low) {
 
 function drawLeg(frame, style, x, top, height, far) {
   if (height <= 0) return;
-  const color = far ? style.furDark : style.fur;
+
+  if (style.thinLegs) {
+    // Birds have skinny legs instead of paws.
+    frame.rect(x, top, 2, height, style.outline);
+    frame.rect(x, top, 1, Math.max(1, height - 1), far ? style.furDark : style.leg);
+    return;
+  }
+
+  const color = style.leg || (far ? style.furDark : style.fur);
+  const paw = far ? style.furDark : style.furLight;
   frame.rect(x - 1, top, 5, height, style.outline);
   frame.rect(x, top, 3, Math.max(1, height - 1), color);
-  frame.rect(x, top + height - 2, 3, 2, far ? style.furDark : style.furLight);
+  frame.rect(x, top + height - 2, 3, 2, paw);
 }
 
 function drawRaisedPaw(frame, style, x, top, far) {
@@ -365,6 +489,40 @@ function drawEars(frame, style, hx, hy, droop) {
     return;
   }
 
+  if (style.ears === 'big') {
+    // Elephant ears: two wide fans behind the head.
+    for (const side of [-1, 1]) {
+      const ex = hx + side * 6;
+      frame.ellipse(ex, hy - 1 + droop * 2, 6, 8.5, style.outline);
+      frame.ellipse(ex, hy - 1 + droop * 2, 5, 7.5, style.fur);
+      frame.ellipse(ex + side, hy + 3 + droop * 2, 3, 3.5, style.earInner);
+    }
+    return;
+  }
+
+  if (style.ears === 'crest') {
+    // Parrot crest: a few feathers on top of the head.
+    const crest = style.crest || style.furLight;
+    const spikes = [
+      [-4, 1],
+      [0, 2],
+      [3, 1],
+    ];
+    for (const [dx, lift] of spikes) {
+      const bx = hx + dx;
+      frame.triangle(
+        [bx - 2, hy - 6],
+        [bx + 2, hy - 6],
+        [bx + droop * 2, hy - 10 - lift],
+        style.outline
+      );
+      frame.triangle([bx - 1, hy - 6], [bx + 1, hy - 6], [bx, hy - 9 - lift], crest);
+    }
+    return;
+  }
+
+  if (style.ears === 'none') return;
+
   // Floppy dog ears hang on either side of the head.
   for (const side of [-1, 1]) {
     const ex = hx + side * 8;
@@ -377,6 +535,25 @@ function drawEars(frame, style, hx, hy, droop) {
 function drawHead(frame, style, hx, hy, mood = 'open', options = {}) {
   const droop = options.droop || 0;
   const mouth = options.mouth || (mood === 'happy' ? 'smile' : 'line');
+
+  if (style.mane) {
+    // A lion's mane sits behind the head and ears.
+    const ring = [
+      [0, -9],
+      [6, -7],
+      [8, -1],
+      [7, 5],
+      [4, 8],
+      [0, 9],
+      [-4, 8],
+      [-7, 5],
+      [-8, -1],
+      [-6, -7],
+    ];
+    for (const [dx, dy] of ring) frame.ellipse(hx + dx, hy + dy, 4, 4, style.outline);
+    for (const [dx, dy] of ring) frame.ellipse(hx + dx, hy + dy, 3, 3, style.maneLight || style.mane);
+    frame.ellipse(hx, hy, 10, 10, style.mane);
+  }
 
   drawEars(frame, style, hx, hy, droop);
 
@@ -416,23 +593,42 @@ function drawHead(frame, style, hx, hy, mood = 'open', options = {}) {
     frame.set(hx + 4, eyeY, style.shine);
   }
 
-  // Nose, mouth and optional tongue.
-  frame.rect(hx, hy + 2, 3, 2, style.nose);
+  // Nose, mouth, beak or trunk, depending on the species.
   const mx = hx + 1;
-  if (mouth === 'eat') {
-    frame.rect(mx - 1, hy + 5, 3, 2, style.outline);
-    if (options.chew) frame.rect(mx, hy + 6, 1, 1, style.tongue);
-  } else if (mouth === 'tongue') {
-    frame.rect(mx - 1, hy + 5, 3, 1, style.outline);
-    frame.rect(mx, hy + 6, 2, 3, style.tongue);
-  } else if (mouth === 'smile') {
-    frame.rect(mx - 2, hy + 5, 1, 1, style.outline);
-    frame.rect(mx - 1, hy + 6, 3, 1, style.outline);
-    frame.rect(mx + 2, hy + 5, 1, 1, style.outline);
-  } else if (mouth === 'sad') {
-    frame.rect(mx - 1, hy + 6, 3, 1, style.outline);
+  if (style.trunk) {
+    if (style.tusk) {
+      frame.triangle([hx - 3, hy + 7], [hx + 1, hy + 7], [hx - 2, hy + 12], style.tusks);
+    }
+    const trunk = [
+      [hx + 1, hy + 2],
+      [hx + 4, hy + 6],
+      [hx + 4, hy + 10],
+      [hx + 1, hy + 13],
+    ];
+    frame.polyline(trunk, style.outline, 6);
+    frame.polyline(trunk, style.fur, 4);
+    const tip = trunk[trunk.length - 1];
+    frame.rect(tip[0] - 1, tip[1] - 1, 3, 2, style.furDark);
+  } else if (style.beak) {
+    frame.triangle([mx - 2, hy + 1], [mx + 4, hy + 3], [mx - 1, hy + 6], style.outline);
+    frame.triangle([mx - 1, hy + 2], [mx + 3, hy + 3], [mx - 1, hy + 5], style.beakColor);
   } else {
-    frame.rect(mx - 1, hy + 5, 3, 1, style.outline);
+    frame.rect(hx, hy + 2, 3, 2, style.nose);
+    if (mouth === 'eat') {
+      frame.rect(mx - 1, hy + 5, 3, 2, style.outline);
+      if (options.chew) frame.rect(mx, hy + 6, 1, 1, style.tongue);
+    } else if (mouth === 'tongue') {
+      frame.rect(mx - 1, hy + 5, 3, 1, style.outline);
+      frame.rect(mx, hy + 6, 2, 3, style.tongue);
+    } else if (mouth === 'smile') {
+      frame.rect(mx - 2, hy + 5, 1, 1, style.outline);
+      frame.rect(mx - 1, hy + 6, 3, 1, style.outline);
+      frame.rect(mx + 2, hy + 5, 1, 1, style.outline);
+    } else if (mouth === 'sad') {
+      frame.rect(mx - 1, hy + 6, 3, 1, style.outline);
+    } else {
+      frame.rect(mx - 1, hy + 5, 3, 1, style.outline);
+    }
   }
 
   if (style.whisker) {
@@ -480,6 +676,12 @@ function drawStanding(style, options = {}) {
   frame.ellipse(cx, cy, 13, 9, style.outline);
   frame.ellipse(cx, cy, 11.5, 8, style.fur);
   frame.ellipse(cx + 3, cy + 4, 6.5, 4.5, style.belly);
+
+  if (style.wings) {
+    frame.ellipse(cx - 2, cy - 1, 7, 5, style.outline);
+    frame.ellipse(cx - 2, cy - 1, 6, 4, style.wing);
+    frame.ellipse(cx - 4, cy, 3, 1.6, style.wingLight);
+  }
 
   if (style.stripe) {
     for (const offset of [-6, -1, 4]) {
@@ -536,6 +738,12 @@ function drawSitting(style, options = {}) {
   frame.ellipse(14, cy + 5, 6, 5, style.furDark);
   frame.ellipse(25, cy + 4, 5.5, 4, style.belly);
 
+  if (style.wings) {
+    frame.ellipse(cx - 1, cy - 2, 7, 5.5, style.outline);
+    frame.ellipse(cx - 1, cy - 2, 6, 4.5, style.wing);
+    frame.ellipse(cx - 3, cy - 1, 3, 1.6, style.wingLight);
+  }
+
   if (style.stripe) {
     for (const offset of [-6, -1, 4]) {
       for (let y = cy - 9; y <= cy - 4; y += 1) {
@@ -571,6 +779,11 @@ function drawSleeping(style, breathing) {
   frame.ellipse(23, cy, 15, 7.5 + (breathing ? 0.5 : 0), style.outline);
   frame.ellipse(23, cy, 13.5, 6.5 + (breathing ? 0.5 : 0), style.fur);
   frame.ellipse(27, cy + 3, 7, 3, style.belly);
+
+  if (style.wings) {
+    frame.ellipse(20, cy - 1, 8, 4, style.outline);
+    frame.ellipse(20, cy - 1, 7, 3, style.wing);
+  }
 
   if (style.stripe) {
     for (const offset of [-6, 0]) {

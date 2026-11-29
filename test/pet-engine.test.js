@@ -271,6 +271,27 @@ test('petting a hungry pet clears the old hungry speech bubble', () => {
   assert.equal(engine.getSnapshot(now() + 50).bubble, null);
 });
 
+test('remind shows a break message with a happy reaction', () => {
+  const { engine, now } = setup();
+
+  assert.equal(engine.remind('Time for a break!', now()), true);
+  const snapshot = engine.getSnapshot(now());
+  assert.equal(snapshot.state, STATES.HAPPY);
+  assert.equal(snapshot.bubble.text, 'Time for a break!');
+});
+
+test('remind ignores empty text and never wakes a sleeping pet', () => {
+  const { engine, now } = setup();
+  engine.startSleep(now(), { silent: true });
+
+  assert.equal(engine.remind('   ', now()), false);
+  assert.equal(engine.remind('Take a break', now()), true);
+
+  const snapshot = engine.getSnapshot(now());
+  assert.equal(snapshot.state, STATES.SLEEP);
+  assert.equal(snapshot.bubble.text, 'Take a break');
+});
+
 test('clicking a sleeping pet wakes it', () => {
   const { engine, now } = setup();
   engine.startSleep(now(), { silent: true });

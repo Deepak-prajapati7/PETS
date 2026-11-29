@@ -16,12 +16,12 @@ const {
 
 const PROJECT_PETS = path.join(__dirname, '..', 'pets');
 
-test('the bundled cat and dog packs are valid', () => {
+test('the bundled pet packs are valid', () => {
   const { pets, errors } = listPets();
   assert.deepEqual(errors, []);
   assert.deepEqual(
     pets.map((pet) => pet.id),
-    ['cat', 'dog']
+    ['cat', 'dog', 'elephant', 'lion', 'parrot']
   );
 
   for (const pet of pets) {
