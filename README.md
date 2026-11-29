@@ -30,9 +30,11 @@ desktop-pets run cat
 - **Break reminders** - after 50 minutes of continuous screen time every pet
   suggests a break, and repeats the nudge until you actually step away.
 - **Interactions** - right-click a pet to open its action menu (Feed, Sleep,
-  Wake, Running, Playing, Jumping, Stats, Quit); click for hearts; drag the pet
-  anywhere on screen and it falls back to the bottom; drag the play ball while
-  the pet chases it.
+  Wake, Running, Playing, Jumping, Stats, Remove pet, Quit); click for hearts;
+  drag the pet anywhere on screen and it falls back to the bottom; drag the play
+  ball while the pet chases it.
+- **Live stats card** - Stats opens a small card above the pet with animated
+  hunger and happiness bars, its current activity and a mood line.
 - **Tray app** - Show/Hide pets, Add pet and Quit from the system tray.
 - **Multiple pets** - `desktop-pets run cat dog` gives each pet its own window
   and its own saved stats.
@@ -159,6 +161,8 @@ twice at once.
 | **Running** | The pet sprints across the screen for a burst, then settles back to idle |
 | **Playing** | A ball bounces around, the pet chases it, happiness increases; drag the ball yourself to tease it |
 | **Jumping** | The pet hops in place with a happy bounce |
+| **Stats** | Open a live card with hunger and happiness bars; it follows the pet and updates as you watch |
+| **Remove pet** | Remove that pet from the desktop; its stats stay saved, and the tray's Add pet brings it back |
 | **Tray: Show/Hide pets** | Hide every pet without quitting |
 | **Tray: Add pet** | Open another installed pet |
 | **Tray: Quit** | Save stats and exit |
@@ -172,6 +176,10 @@ as a break and restart the clock, so a walk or a coffee counts. The reminder
 never changes stats, wakes a sleeping pet or interrupts eating and play.
 
 ### Stats
+
+The right-click **Stats** card shows the current activity, both bars and a mood
+line without stopping the pet. `desktop-pets stats` prints the saved values
+from the terminal instead.
 
 Hunger and happiness are both `0-100`.
 
@@ -392,13 +400,17 @@ desktop-pets/
 ├── src/
 │   ├── main.js              Electron windows, tray, menus, drag, hit testing
 │   ├── preload.js           contextBridge API for the sandboxed renderer
+│   ├── stats-preload.js     narrow preload for the stats card window
 │   ├── pet-engine.js        Stats + state machine (no Electron, fully testable)
 │   ├── pet-loader.js        pet.json validation and pack discovery
 │   ├── store.js             Atomic JSON persistence and offline decay
 │   └── renderer/
 │       ├── index.html
 │       ├── renderer.js
-│       └── styles.css
+│       ├── styles.css
+│       ├── stats.html       live hunger/happiness card
+│       ├── stats.js
+│       └── stats.css
 ├── pets/
 │   ├── cat/
 │   ├── dog/

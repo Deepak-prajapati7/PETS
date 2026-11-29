@@ -867,14 +867,18 @@ function animationFrames(style) {
 
   const sleep = [drawSleeping(style, true), drawSleeping(style, false)];
 
+  // A real chewing loop: the head drops all the way to the snack, bites with
+  // closed eyes, lifts slightly, then bites again. The deeper dip puts the
+  // mouth on the food icon instead of hovering above it.
   const eat = Array.from({ length: 4 }, (_, index) =>
     drawStanding(style, {
       bob: index % 2,
-      headDy: [7, 9, 8, 9][index],
-      mood: index === 1 ? 'closed' : 'open',
+      headDy: [8, 14, 9, 13][index],
+      mood: index % 2 ? 'closed' : 'open',
       mouth: 'eat',
-      chew: index % 2 === 0,
+      chew: index % 2 === 1,
       tailLow: true,
+      sway: index % 2 ? 1 : -1,
     })
   );
 

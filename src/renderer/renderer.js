@@ -121,9 +121,19 @@ function renderFrame(timestamp) {
   const elapsed = Math.max(0, timestamp - animationStartedAt);
   const frame = Math.floor((elapsed / 1000) * definition.fps) % definition.frames;
 
-  if (frame === lastFrame && lastDrawnAnimation === currentState) return;
+  // The eat sheet only has right-facing frames, so a pet eating from its left
+  // is drawn mirrored. The main process mirrors its alpha mask to match.
+  const flip = currentState === 'eat' && latestSnapshot.facing === -1;
+  const drawKey = `${currentState}:${flip ? 'left' : 'right'}`;
+
+  if (frame === lastFrame && lastDrawnAnimation === drawKey) return;
 
   spriteContext.clearRect(0, 0, pet.frameWidth, pet.frameHeight);
+  spriteContext.save();
+  if (flip) {
+    spriteContext.translate(pet.frameWidth, 0);
+    spriteContext.scale(-1, 1);
+  }
   spriteContext.drawImage(
     image,
     frame * pet.frameWidth,
@@ -135,9 +145,10 @@ function renderFrame(timestamp) {
     pet.frameWidth,
     pet.frameHeight
   );
+  spriteContext.restore();
 
   lastFrame = frame;
-  lastDrawnAnimation = currentState;
+  lastDrawnAnimation = drawKey;
 }
 
 function applySnapshot(snapshot) {
@@ -161,9 +172,15 @@ function applySnapshot(snapshot) {
   }
 
   if (snapshot.food) {
+    // The icon is drawn at 28px and shrinks as the pet chews it away.
+    const scale = Math.max(0, snapshot.food.scale === undefined ? 1 : snapshot.food.scale);
+    const iconSize = 28 * scale;
     foodCanvas.classList.remove('hidden');
-    foodCanvas.style.left = `${snapshot.food.x - 6}px`;
-    foodCanvas.style.top = `${snapshot.food.y + snapshot.food.size - 28}px`;
+    foodCanvas.style.width = `${iconSize}px`;
+    foodCanvas.style.height = `${iconSize}px`;
+    foodCanvas.style.left = `${snapshot.food.x + snapshot.food.size / 2 - iconSize / 2}px`;
+    foodCanvas.style.top = `${snapshot.food.y + snapshot.food.size - iconSize}px`;
+    foodCanvas.style.opacity = String(Math.min(1, scale * 2));
   } else {
     foodCanvas.classList.add('hidden');
   }
@@ -249,7 +266,8 @@ function wireInteractions() {
   });
 
   // Right-click opens this pet's action menu: Feed, Run, Sleep/Wake, Play,
-  // Jump, Stats and Quit. The snack itself is one of the menu actions.
+  // Jump, Stats (a live card window), Remove pet and Quit. The snack itself
+  // is one of the menu actions.
   petLayer.addEventListener('contextmenu', (event) => {
     event.preventDefault();
     api.action({ type: 'context-menu' });

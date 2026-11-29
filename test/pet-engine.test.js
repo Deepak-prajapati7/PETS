@@ -264,6 +264,42 @@ test('feeding drops food, walks to it, eats it and adds hunger', () => {
   assert.match(snapshot.bubble.text, /Yum/i);
 });
 
+test('feeding walks the pet to the snack instead of sliding it there', () => {
+  const left = setup({ random: 0 });
+  assert.equal(left.engine.feed(left.now()), true);
+  const walking = left.advance(200);
+  assert.equal(walking.state, STATES.WALK_LEFT);
+  assert.equal(walking.facing, -1);
+  assert.ok(walking.innerX < left.engine.centeredInnerX(), 'expected a step toward the snack');
+
+  const right = setup({ random: 0.99 });
+  assert.equal(right.engine.feed(right.now()), true);
+  const other = right.advance(200);
+  assert.equal(other.state, STATES.WALK_RIGHT);
+  assert.equal(other.facing, 1);
+  assert.ok(other.innerX > right.engine.centeredInnerX(), 'expected a step toward the snack');
+});
+
+test('the snack stays visible and shrinks while the pet chews it', () => {
+  const { engine, now, advance } = setup({ random: 0 });
+  engine.feed(now());
+
+  let snapshot = engine.getSnapshot(now());
+  for (let i = 0; i < 40 && snapshot.state !== STATES.EAT; i += 1) snapshot = advance(100);
+  assert.equal(snapshot.state, STATES.EAT);
+  assert.ok(snapshot.food, 'the food should still be on screen while eating');
+  assert.equal(snapshot.food.beingEaten, true);
+  assert.equal(snapshot.food.scale, 1);
+
+  const chewing = advance(1200, 100);
+  assert.equal(chewing.state, STATES.EAT);
+  assert.ok(chewing.food.scale < 1, 'expected the snack to shrink as it is eaten');
+
+  const done = advance(TUNING.eatMs, 100);
+  assert.equal(done.food, null);
+  assert.equal(done.state, STATES.HAPPY);
+});
+
 test('feeding is ignored while already eating', () => {
   const { engine, now } = setup();
   engine.setState(STATES.EAT, now(), 1000);

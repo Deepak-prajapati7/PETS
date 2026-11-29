@@ -195,6 +195,9 @@ class PetEngine {
     this.food = null;
     this.ball = null;
     this.bubble = null;
+    // 1 faces right, -1 faces left. Only matters while eating, where the pet
+    // turns toward the snack instead of swapping to a fixed pose.
+    this.facing = 1;
     this.dragging = false;
     this.falling = false;
     this.running = false;
@@ -299,6 +302,7 @@ class PetEngine {
         return;
 
       case STATES.EAT:
+        this.updateEating(now);
         if (now >= this.stateUntil) this.finishEat(now);
         return;
 
@@ -586,7 +590,9 @@ class PetEngine {
     }
 
     const size = 16;
-    const margin = 14;
+    // Keep the snack inside the pet's reach: spawned too close to the window
+    // edge the pet would stop with its mouth beside the food, not over it.
+    const margin = Math.round(this.spriteWidth * 0.3);
     const leftSide = this.random() < 0.5;
     const x = leftSide ? margin : this.windowSize.width - margin - size;
 
@@ -623,18 +629,47 @@ class PetEngine {
       }
     }
 
+    // Turn toward the snack and walk over to it with the real walk cycle.
+    // Sliding in the idle pose looked like the pet was on ice skates.
+    const foodCenter = food.x + food.size / 2;
+    this.facing = foodCenter < this.windowSize.width / 2 ? -1 : 1;
+    this.targetInnerX = this.foodInnerX(foodCenter);
+
+    const walkState = this.facing > 0 ? STATES.WALK_RIGHT : STATES.WALK_LEFT;
+    if (this.state !== walkState) {
+      this.setState(walkState, now, TUNING.walkMaxMs);
+    }
+
     this.moveInner(this.targetInnerX, TUNING.feedWalkSpeed * seconds);
 
-    const foodCenter = food.x + food.size / 2;
-    const petLeft = this.innerX;
-    const petRight = this.innerX + this.spriteWidth;
-    if (food.landed && foodCenter >= petLeft - 6 && foodCenter <= petRight + 6) {
+    if (food.landed && Math.abs(this.innerX - this.targetInnerX) <= 0.5) {
       this.beginEat(now);
     }
   }
 
+  /**
+   * Where the sprite has to stand so the snack sits under its mouth. The head
+   * is drawn on the right of the frame, so a right-facing pet reaches the
+   * food with the right quarter of its sprite and a left-facing one with the
+   * left quarter.
+   */
+  foodInnerX(foodCenter) {
+    const mouthRatio = this.facing > 0 ? 0.75 : 0.25;
+    return clamp(
+      foodCenter - this.spriteWidth * mouthRatio,
+      0,
+      this.windowSize.width - this.spriteWidth
+    );
+  }
+
   beginEat(now) {
-    this.food = null;
+    // Keep the food on screen: the pet chews it down while the eat animation
+    // plays, instead of the snack vanishing the moment it arrives.
+    if (this.food) {
+      this.food.beingEaten = true;
+      this.food.scale = 1;
+    }
+    this.running = false;
     this.stats = createStats({
       hunger: this.stats.hunger + TUNING.feedHungerGain,
       happiness: this.stats.happiness + TUNING.feedHappinessGain,
@@ -643,7 +678,16 @@ class PetEngine {
     this.setBubble('Nom nom nom', now, 1700);
   }
 
+  /** Shrink the snack bite by bite after the first few chews. */
+  updateEating(now) {
+    if (!this.food) return;
+    const progress = clamp((now - this.stateStartedAt) / TUNING.eatMs, 0, 1);
+    const eaten = clamp((progress - 0.35) / 0.65, 0, 1);
+    this.food.scale = Math.max(0, 1 - eaten);
+  }
+
   finishEat(now) {
+    this.food = null;
     this.stats.happiness = clamp(this.stats.happiness + 3, 0, 100);
     this.setState(STATES.HAPPY, now, TUNING.happyReactionMs);
     this.setBubble('Yum!', now, TUNING.happyReactionMs);
@@ -867,6 +911,7 @@ class PetEngine {
       falling: this.falling,
       running: this.running,
       jumping: this.jumping,
+      facing: this.facing,
       hungry: hunger <= TUNING.hungerThreshold,
       bubble: this.bubble && now < this.bubble.until ? { text: this.bubble.text } : null,
       food: this.food
@@ -875,6 +920,8 @@ class PetEngine {
             y: round1(this.food.y),
             size: this.food.size,
             landed: this.food.landed,
+            scale: this.food.scale === undefined ? 1 : round1(this.food.scale),
+            beingEaten: Boolean(this.food.beingEaten),
           }
         : null,
       ball: this.ball

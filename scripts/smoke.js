@@ -65,10 +65,12 @@ const expected = [
   'idle-dog.png',
   'food.png',
   'feeding.png',
+  'feeding-right.png',
   'playing.png',
   'sleeping.png',
   'hungry.png',
   'happy.png',
+  'stats.png',
   'state.json',
 ];
 const missing = expected.filter((file) => !fs.existsSync(path.join(outputDir, file)));

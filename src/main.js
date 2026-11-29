@@ -34,8 +34,14 @@ const { listPets, loadPet, getWindowSize } = require('./pet-loader');
 const APP_ROOT = path.join(__dirname, '..');
 const PRELOAD_PATH = path.join(__dirname, 'preload.js');
 const RENDERER_PATH = path.join(__dirname, 'renderer', 'index.html');
+const STATS_PRELOAD_PATH = path.join(__dirname, 'stats-preload.js');
+const STATS_RENDERER_PATH = path.join(__dirname, 'renderer', 'stats.html');
 const TRAY_ICON_PATH = path.join(APP_ROOT, 'assets', 'tray-icon.png');
 const SMOKE = process.env.DESKTOP_PETS_SMOKE === '1';
+
+// The stats card is a small always-on-top window that follows its pet. The
+// size is fixed so it never covers more of the desktop than the card itself.
+const STATS_SIZE = Object.freeze({ width: 288, height: 152 });
 
 // Break nudges: a long uninterrupted stretch at the screen makes every pet
 // suggest a pause. Five quiet minutes of keyboard/mouse count as a break and
@@ -63,6 +69,8 @@ let behaviorTimer = null;
 let hoverTimer = null;
 let saveTimer = null;
 let dragState = null;
+let statsWindow = null;
+let statsPetName = null;
 let breakTimer = null;
 let continuousActiveSince = null;
 let lastBreakReminderAt = 0;
@@ -476,6 +484,7 @@ function shutdown() {
   if (quitting) return;
   quitting = true;
   stopDrag();
+  closeStatsWindow();
   clearTimers();
   saveAllPets();
   if (tray && !tray.isDestroyed()) tray.destroy();
@@ -526,8 +535,13 @@ function isCursorOverInteractivePixel(entry, cursor) {
 
     const age = Math.max(0, Date.now() - engine.stateStartedAt);
     const frame = Math.floor((age / 1000) * animation.fps) % animation.frames;
-    const localX = (cursor.x - spriteLeft) / pet.scale;
+    let localX = (cursor.x - spriteLeft) / pet.scale;
     const localY = (cursor.y - spriteTop) / pet.scale;
+    // The renderer mirrors the eat sheet for a left-facing pet; mirror the
+    // probe point the same way so click-through still matches the sprite.
+    if (engine.state === 'eat' && engine.facing === -1) {
+      localX = pet.frameWidth - localX;
+    }
     return mask.alphaAt(frame, localX, localY);
   }
 
@@ -721,6 +735,7 @@ function showPets() {
 
 function hidePets() {
   hidden = true;
+  closeStatsWindow();
   for (const entry of entries.values()) {
     if (!entry.win || entry.win.isDestroyed()) continue;
     entry.win.hide();
@@ -785,6 +800,11 @@ function showPetMenu(entry) {
     },
     { type: 'separator' },
     {
+      label: 'Remove pet',
+      click: () => confirmRemove(entry),
+    },
+    { type: 'separator' },
+    {
       label: 'Quit',
       click: () => app.quit(),
     },
@@ -793,23 +813,151 @@ function showPetMenu(entry) {
   menu.popup({ window: entry.win });
 }
 
-function showStats(entry) {
-  const snapshot = entry.engine.getSnapshot(Date.now());
-  const lines = [
-    `Hunger: ${Math.round(snapshot.stats.hunger)}/100`,
-    `Happiness: ${Math.round(snapshot.stats.happiness)}/100`,
-    '',
-    snapshot.sleeping ? 'Currently sleeping.' : 'Awake and keeping an eye on you.',
-  ];
+/**
+ * Remove a pet from the desktop without losing its progress: the window's
+ * closed handler saves its stats, and the tray can add it back later.
+ */
+function confirmRemove(entry) {
+  if (!entry.win || entry.win.isDestroyed()) return;
 
-  dialog.showMessageBox({
-    type: 'info',
-    title: `${entry.pet.name}'s stats`,
-    message: `${entry.pet.name}'s stats`,
-    detail: lines.join('\n'),
-    buttons: ['OK'],
+  const choice = dialog.showMessageBoxSync({
+    type: 'question',
+    title: `Remove ${entry.pet.name}?`,
+    message: `Remove ${entry.pet.name} from your desktop?`,
+    detail:
+      'Its hunger and happiness are saved, so you can add it back at any time from the tray menu.',
+    buttons: ['Remove pet', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
     noLink: true,
   });
+
+  if (choice === 0) removePet(entry);
+}
+
+function removePet(entry) {
+  if (statsPetName === entry.name) closeStatsWindow();
+  if (dragState && dragState.name === entry.name) stopDrag();
+
+  if (entry.win && !entry.win.isDestroyed()) {
+    // The closed handler saves stats and clears the map entry.
+    entry.win.close();
+    return;
+  }
+
+  entries.delete(entry.name);
+  rebuildTrayMenu();
+}
+
+// ---------------------------------------------------------------------------
+// Stats card window
+// ---------------------------------------------------------------------------
+
+function showStats(entry) {
+  if (!entry.win || entry.win.isDestroyed()) return;
+
+  if (statsWindow && !statsWindow.isDestroyed()) {
+    if (statsPetName === entry.name) {
+      positionStatsWindow();
+      statsWindow.showInactive();
+      return;
+    }
+    closeStatsWindow();
+  }
+
+  const win = new BrowserWindow({
+    ...STATS_SIZE,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    show: false,
+    webPreferences: {
+      preload: STATS_PRELOAD_PATH,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false,
+    },
+  });
+
+  statsWindow = win;
+  statsPetName = entry.name;
+
+  win.removeMenu();
+  win.setMenuBarVisibility(false);
+  if (process.platform === 'darwin') {
+    win.setAlwaysOnTop(true, 'floating');
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  }
+
+  win.once('ready-to-show', () => {
+    if (win.isDestroyed()) return;
+    positionStatsWindow();
+    win.showInactive();
+  });
+
+  win.on('closed', () => {
+    if (statsWindow === win) {
+      statsWindow = null;
+      statsPetName = null;
+    }
+  });
+
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (event) => event.preventDefault());
+
+  win.loadFile(STATS_RENDERER_PATH).catch((error) => {
+    console.error(`[desktop-pets] failed to load stats card: ${error.message}`);
+  });
+}
+
+/** Keep the card just above its pet, inside the same work area as the pet. */
+function positionStatsWindow() {
+  if (!statsWindow || statsWindow.isDestroyed()) return;
+
+  const entry = entries.get(statsPetName);
+  if (!entry || !entry.win || entry.win.isDestroyed()) {
+    closeStatsWindow();
+    return;
+  }
+
+  const [width, height] = statsWindow.getSize();
+  const area = screen.getDisplayMatching(entry.win.getBounds()).workArea;
+  const petTop =
+    entry.engine.y +
+    entry.windowSize.height -
+    entry.pet.bottomPadding -
+    entry.engine.spriteHeight;
+
+  const x = Math.round(
+    Math.min(
+      Math.max(entry.engine.x + entry.windowSize.width / 2 - width / 2, area.x + 6),
+      area.x + area.width - width - 6
+    )
+  );
+  const y = Math.round(
+    Math.min(
+      Math.max(petTop - height - 8, area.y + 6),
+      area.y + area.height - height - 6
+    )
+  );
+
+  const [currentX, currentY] = statsWindow.getPosition();
+  if (currentX !== x || currentY !== y) statsWindow.setPosition(x, y, false);
+}
+
+function closeStatsWindow() {
+  const win = statsWindow;
+  statsWindow = null;
+  statsPetName = null;
+  if (win && !win.isDestroyed()) win.close();
 }
 
 // ---------------------------------------------------------------------------
@@ -899,6 +1047,27 @@ function setupIpc() {
     entry.engine.moveBall(x, y);
   });
 
+  ipcMain.handle('pet:stats', (event) => {
+    if (!statsWindow || statsWindow.isDestroyed()) return null;
+    if (event.sender.id !== statsWindow.webContents.id) return null;
+
+    const entry = entries.get(statsPetName);
+    if (!entry || !entry.engine) return null;
+
+    positionStatsWindow();
+    return {
+      name: entry.pet.name,
+      food: entry.pet.food,
+      snapshot: entry.engine.getSnapshot(Date.now()),
+    };
+  });
+
+  ipcMain.on('pet:stats-close', (event) => {
+    if (!statsWindow || statsWindow.isDestroyed()) return;
+    if (event.sender.id !== statsWindow.webContents.id) return;
+    closeStatsWindow();
+  });
+
   ipcMain.on('pet:ball-release', (event) => {
     const entry = entryForSender(event.sender);
     if (!entry) return;
@@ -955,6 +1124,26 @@ async function runSmokeTest() {
 
     const first = [...entries.values()][0];
     if (first) {
+      showStats(first);
+      await delay(1000);
+      if (statsWindow && !statsWindow.isDestroyed()) {
+        const stats = await statsWindow.webContents.capturePage();
+        fs.writeFileSync(path.join(outputDir, 'stats.png'), stats.toPNG());
+        closeStatsWindow();
+      }
+
+      // Removing is the same path as the context menu item, minus the dialog.
+      const second = [...entries.values()][1];
+      if (second) {
+        const removedName = second.name;
+        removePet(second);
+        // Closing is asynchronous; give the window a moment to go away.
+        for (let i = 0; i < 30 && entries.has(removedName); i += 1) await delay(100);
+        if (entries.has(removedName)) {
+          smokeErrors.push(`remove pet left ${removedName} running`);
+        }
+      }
+
       first.engine.feed(Date.now());
       await delay(350);
       const food = await first.win.webContents.capturePage();
@@ -963,6 +1152,17 @@ async function runSmokeTest() {
       await delay(1800);
       const feeding = await first.win.webContents.capturePage();
       fs.writeFileSync(path.join(outputDir, 'feeding.png'), feeding.toPNG());
+
+      // Second snack from the other side exercises the mirrored eat pose.
+      await delay(1600);
+      const originalRandom = first.engine.random;
+      first.engine.random = () => 0.99;
+      first.engine.feed(Date.now());
+      first.engine.random = originalRandom;
+      await delay(2100);
+      const feedingRight = await first.win.webContents.capturePage();
+      fs.writeFileSync(path.join(outputDir, 'feeding-right.png'), feedingRight.toPNG());
+      await delay(1200);
 
       first.engine.play(Date.now());
       await delay(1600);
