@@ -1,0 +1,373 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const {
+  PetEngine,
+  STATES,
+  REQUIRED_ANIMATIONS,
+  TUNING,
+  createStats,
+  decayStats,
+  applyOfflineDecay,
+} = require('../src/pet-engine');
+
+const PET = {
+  frameWidth: 48,
+  frameHeight: 48,
+  scale: 3,
+  bottomPadding: 8,
+  animations: Object.fromEntries(
+    REQUIRED_ANIMATIONS.map((name) => [name, { file: `${name}.png`, frames: 1, fps: 4 }])
+  ),
+};
+
+const WINDOW = { width: 284, height: 244 };
+const BOUNDS = { x: 0, y: 0, width: 1000, height: 800 };
+
+function setup(options = {}) {
+  let now = 1_000_000;
+  let randomCalls = 0;
+  const randomValues = options.randomValues || null;
+  const random = () => {
+    if (randomValues) {
+      const value = randomValues[randomCalls % randomValues.length];
+      randomCalls += 1;
+      return value;
+    }
+    return options.random === undefined ? 0.42 : options.random;
+  };
+
+  const engine = new PetEngine({
+    pet: options.pet || PET,
+    stats: options.stats || { hunger: 80, happiness: 80 },
+    windowSize: WINDOW,
+    bounds: BOUNDS,
+    now: () => now,
+    random,
+  });
+
+  function advance(ms, stepMs = 50) {
+    let remaining = ms;
+    let snapshot = engine.getSnapshot(now);
+    while (remaining > 0) {
+      const delta = Math.min(stepMs, remaining);
+      now += delta;
+      remaining -= delta;
+      snapshot = engine.tick(now);
+    }
+    return snapshot;
+  }
+
+  return {
+    engine,
+    advance,
+    now: () => now,
+    tick: (ms = 0) => {
+      now += ms;
+      return engine.tick(now);
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Stats
+// ---------------------------------------------------------------------------
+
+test('createStats fills missing values and clamps ranges', () => {
+  assert.deepEqual(createStats(), { hunger: 100, happiness: 100 });
+  assert.deepEqual(createStats({ hunger: 120, happiness: -20 }), { hunger: 100, happiness: 0 });
+  assert.deepEqual(createStats({ hunger: 'nope', happiness: 42.26 }), { hunger: 100, happiness: 42.3 });
+});
+
+test('awake stats decay over time and sleeping slows decay', () => {
+  const start = { hunger: 100, happiness: 100 };
+  const awake = decayStats(start, 40_000);
+  assert.ok(Math.abs(awake.hunger - 99) < 1e-9);
+  assert.ok(Math.abs(awake.happiness - (100 - 40_000 / 70_000)) < 1e-9);
+
+  const asleep = decayStats(start, 40_000, { sleeping: true });
+  assert.ok(Math.abs(asleep.hunger - (100 - 0.2)) < 1e-9);
+  assert.ok(asleep.happiness > awake.happiness);
+});
+
+test('stats never decay below zero', () => {
+  const decayed = decayStats({ hunger: 1, happiness: 1 }, 10 * 60 * 60 * 1000);
+  assert.equal(decayed.hunger, 0);
+  assert.equal(decayed.happiness, 0);
+});
+
+test('offline decay is capped and never kills a pet', () => {
+  const oneHour = 60 * 60 * 1000;
+  const short = applyOfflineDecay({ hunger: 100, happiness: 100 }, oneHour);
+  assert.equal(short.hunger, 85);
+  assert.equal(short.happiness, 88);
+
+  const longAbsence = applyOfflineDecay({ hunger: 100, happiness: 100 }, 365 * 24 * oneHour);
+  assert.equal(longAbsence.hunger, 45);
+  assert.equal(longAbsence.happiness, 55);
+
+  const alreadyLow = applyOfflineDecay({ hunger: 2, happiness: 1 }, 7 * 24 * oneHour);
+  assert.equal(alreadyLow.hunger, 0);
+  assert.equal(alreadyLow.happiness, 0);
+
+  assert.deepEqual(applyOfflineDecay({ hunger: 60, happiness: 70 }, 0), { hunger: 60, happiness: 70 });
+});
+
+test('engine ticks accumulate decay instead of rounding it away', () => {
+  const { engine, advance } = setup();
+  const before = engine.stats.hunger;
+  advance(30_000, 32);
+  assert.ok(engine.stats.hunger < before - 0.5);
+  assert.ok(engine.stats.hunger > before - 1.5);
+});
+
+// ---------------------------------------------------------------------------
+// Placement and walking
+// ---------------------------------------------------------------------------
+
+test('a new pet starts centered on the bottom of the work area', () => {
+  const { engine } = setup();
+  assert.equal(engine.y, 800 - WINDOW.height);
+  assert.equal(engine.x, (1000 - WINDOW.width) / 2);
+  assert.equal(engine.state, STATES.IDLE);
+  assert.equal(engine.innerX, Math.round((WINDOW.width - 144) / 2));
+});
+
+test('walking moves the window and flips at the right screen edge', () => {
+  const { engine, now, tick } = setup();
+  const startX = engine.x;
+  engine.startWalk(now(), 1);
+  engine.stateUntil = now() + 10_000;
+  tick(1000);
+  assert.ok(engine.x > startX);
+  assert.equal(engine.state, STATES.WALK_RIGHT);
+
+  engine.x = BOUNDS.width - WINDOW.width - 2;
+  tick(200);
+  assert.equal(engine.x, BOUNDS.width - WINDOW.width);
+  assert.equal(engine.state, STATES.WALK_LEFT);
+});
+
+test('walking flips at the left screen edge too', () => {
+  const { engine, now, tick } = setup();
+  engine.startWalk(now(), -1);
+  engine.stateUntil = now() + 10_000;
+  engine.x = 2;
+  tick(200);
+  assert.equal(engine.x, 0);
+  assert.equal(engine.state, STATES.WALK_RIGHT);
+});
+
+test('walking stops and becomes idle after its timer', () => {
+  const { engine, now, advance } = setup();
+  engine.startWalk(now(), 1);
+  engine.stateUntil = now() + 500;
+  engine.nextDecisionAt = engine.stateUntil;
+  advance(700);
+  assert.equal(engine.state, STATES.IDLE);
+});
+
+test('the decision timer picks a walk using random weights', () => {
+  const { engine, now, tick } = setup({ random: 0.1 });
+  assert.ok(engine.stats.hunger > TUNING.hungerThreshold);
+  engine.nextDecisionAt = now();
+  tick(1);
+  assert.ok([STATES.WALK_LEFT, STATES.WALK_RIGHT].includes(engine.state));
+});
+
+test('low hunger produces the hungry animation and speech bubble', () => {
+  const { engine, now, tick } = setup({ random: 0.1, stats: { hunger: 12, happiness: 70 } });
+  engine.nextDecisionAt = now();
+  tick(1);
+  assert.equal(engine.state, STATES.HUNGRY);
+  const snapshot = engine.getSnapshot(now());
+  assert.equal(snapshot.hungry, true);
+  assert.match(snapshot.bubble.text, /hungry/i);
+});
+
+// ---------------------------------------------------------------------------
+// Feed / play / petting
+// ---------------------------------------------------------------------------
+
+test('feeding drops food, walks to it, eats it and adds hunger', () => {
+  const { engine, now, advance } = setup({ stats: { hunger: 40, happiness: 50 } });
+  assert.equal(engine.feed(now()), true);
+  assert.ok(engine.food);
+  assert.equal(engine.food.landed, false);
+
+  let snapshot = engine.getSnapshot(now());
+  let sawEating = false;
+  for (let i = 0; i < 120 && snapshot.state !== STATES.HAPPY; i += 1) {
+    snapshot = advance(100, 100);
+    if (snapshot.state === STATES.EAT) sawEating = true;
+  }
+
+  assert.ok(sawEating, 'expected the pet to reach the food and eat');
+  assert.equal(engine.food, null);
+  assert.equal(snapshot.state, STATES.HAPPY);
+  // A small amount of hunger decays while the pet is eating.
+  assert.ok(Math.abs(snapshot.stats.hunger - 75) <= 0.2);
+  assert.ok(snapshot.stats.happiness >= 54);
+  assert.match(snapshot.bubble.text, /Yum/i);
+});
+
+test('feeding is ignored while already eating', () => {
+  const { engine, now } = setup();
+  engine.setState(STATES.EAT, now(), 1000);
+  assert.equal(engine.feed(now()), false);
+});
+
+test('play spawns a bouncing ball, chases it and ends happy', () => {
+  const { engine, now, advance } = setup({ stats: { hunger: 70, happiness: 60 } });
+  assert.equal(engine.play(now()), true);
+  assert.ok(engine.ball);
+  const startHappiness = engine.stats.happiness;
+
+  advance(3000);
+  assert.equal(engine.state, STATES.PLAY);
+  assert.ok(engine.ball.x >= 0 && engine.ball.x <= WINDOW.width);
+  assert.ok(engine.ball.y >= 0 && engine.ball.y <= WINDOW.height);
+  assert.notEqual(engine.innerX, Math.round((WINDOW.width - 144) / 2));
+
+  advance(7000);
+  assert.equal(engine.state, STATES.HAPPY);
+  assert.equal(engine.ball, null);
+  assert.ok(engine.stats.happiness > startHappiness);
+});
+
+test('the user can grab, drag and release the ball', () => {
+  const { engine, now } = setup();
+  engine.play(now());
+  assert.equal(engine.grabBall(now()), true);
+  assert.equal(engine.moveBall(-50, 5000), true);
+  assert.equal(engine.ball.x, engine.ball.radius);
+  assert.equal(engine.ball.y, WINDOW.height - engine.bottomPadding - engine.ball.radius);
+  assert.equal(engine.releaseBall(), true);
+  assert.equal(engine.ball.grabbed, false);
+  assert.ok(engine.ball.vy < 0);
+});
+
+test('clicking a pet triggers a happy reaction and hearts', () => {
+  const { engine, now } = setup({ stats: { hunger: 80, happiness: 60 } });
+  const result = engine.pet(now());
+  assert.deepEqual(result, { hearts: true });
+  assert.equal(engine.state, STATES.HAPPY);
+  assert.ok(engine.stats.happiness > 60);
+
+  // A second click inside the cooldown is ignored.
+  assert.deepEqual(engine.pet(now() + 100), { hearts: false });
+});
+
+test('petting a hungry pet clears the old hungry speech bubble', () => {
+  const { engine, now } = setup({ stats: { hunger: 8, happiness: 50 } });
+  engine.enterHungry(now());
+  assert.match(engine.getSnapshot(now()).bubble.text, /hungry/i);
+
+  const result = engine.pet(now() + 50);
+  assert.deepEqual(result, { hearts: true });
+  assert.equal(engine.state, STATES.HAPPY);
+  assert.equal(engine.getSnapshot(now() + 50).bubble, null);
+});
+
+test('clicking a sleeping pet wakes it', () => {
+  const { engine, now } = setup();
+  engine.startSleep(now(), { silent: true });
+  assert.equal(engine.sleeping, true);
+  const result = engine.pet(now());
+  assert.deepEqual(result, { hearts: true });
+  assert.equal(engine.sleeping, false);
+  assert.match(engine.getSnapshot(now()).bubble.text, /Huh/i);
+});
+
+test('sleep and wake toggle from the context menu', () => {
+  const { engine, now } = setup();
+  assert.deepEqual(engine.toggleSleep(now()), { sleeping: true, changed: true });
+  assert.equal(engine.state, STATES.SLEEP);
+  assert.deepEqual(engine.toggleSleep(now()), { sleeping: false, changed: true });
+  assert.equal(engine.state, STATES.IDLE);
+});
+
+test('a sleeping pet wakes up on its own after the nap timer', () => {
+  const { engine, now, advance } = setup();
+  engine.startSleep(now(), { silent: true });
+  advance(37_000, 1000);
+  assert.equal(engine.sleeping, false);
+});
+
+// ---------------------------------------------------------------------------
+// Dragging and dropping
+// ---------------------------------------------------------------------------
+
+test('dragging picks the pet up, cancels interactions and cancels gravity until drop', () => {
+  const { engine, now, advance } = setup();
+  engine.feed(now());
+  assert.equal(engine.pickUp(now()), true);
+  assert.equal(engine.dragging, true);
+  assert.equal(engine.food, null);
+  assert.equal(engine.ball, null);
+
+  engine.setPosition(120, 90);
+  advance(2000);
+  assert.equal(engine.x, 120);
+  assert.equal(engine.y, 90);
+
+  assert.equal(engine.drop(now()), true);
+  assert.equal(engine.falling, true);
+  assert.equal(engine.y, 90);
+
+  advance(1000);
+  assert.equal(engine.falling, false);
+  assert.equal(engine.y, 800 - WINDOW.height);
+  assert.equal(engine.state, STATES.HAPPY);
+});
+
+test('dragging clamps the pet inside the screen bounds', () => {
+  const { engine, now } = setup();
+  engine.pickUp(now());
+  engine.setPosition(-500, -400);
+  assert.equal(engine.x, 0);
+  assert.equal(engine.y, 0);
+  engine.setPosition(5000, 5000);
+  assert.equal(engine.x, BOUNDS.width - WINDOW.width);
+  assert.equal(engine.y, 800 - WINDOW.height);
+});
+
+test('setBounds keeps the pet on the new work area', () => {
+  const { engine } = setup();
+  engine.setBounds({ x: 0, y: 0, width: 500, height: 600 });
+  assert.ok(engine.x <= 500 - WINDOW.width);
+  assert.equal(engine.groundY, 600 - WINDOW.height);
+  assert.ok(engine.y <= engine.groundY);
+});
+
+// ---------------------------------------------------------------------------
+// Snapshots
+// ---------------------------------------------------------------------------
+
+test('snapshots expose rendering data without leaking mutable state', () => {
+  const { engine, now } = setup();
+  const snapshot = engine.getSnapshot(now());
+  assert.equal(snapshot.windowSize.width, WINDOW.width);
+  assert.equal(snapshot.spriteWidth, 144);
+  assert.equal(snapshot.spriteHeight, 144);
+  assert.equal(snapshot.bottomPadding, 8);
+  assert.equal(typeof snapshot.stateAgeMs, 'number');
+  assert.equal(snapshot.sleeping, false);
+  assert.equal(snapshot.dragging, false);
+  assert.equal(snapshot.falling, false);
+
+  snapshot.stats.hunger = 0;
+  assert.equal(engine.stats.hunger, 80);
+});
+
+test('save data is rounded for stable JSON', () => {
+  const { engine, now } = setup();
+  engine.stats.hunger = 72.3456;
+  engine.stats.happiness = 54.987;
+  const saved = engine.getSaveData(now());
+  assert.equal(saved.hunger, 72.3);
+  assert.equal(saved.happiness, 55);
+  assert.equal(saved.updatedAt, now());
+});

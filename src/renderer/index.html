@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' file: data:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>desktop-pets</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div id="stage">
+      <canvas id="food" width="16" height="16" class="hidden" aria-hidden="true"></canvas>
+      <div id="ball" class="hidden" aria-hidden="true"></div>
+
+      <div id="pet-layer">
+        <div id="zzz" aria-hidden="true"><span>z</span><span>z</span><span>z</span></div>
+        <div id="bubble" role="status"></div>
+        <div id="hearts" aria-hidden="true"></div>
+        <div id="shadow" aria-hidden="true"></div>
+        <canvas id="sprite" aria-label="desktop pet"></canvas>
+      </div>
+    </div>
+    <script src="renderer.js"></script>
+  </body>
+</html>

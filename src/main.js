@@ -1,0 +1,896 @@
+'use strict';
+
+/**
+ * Electron main process for desktop-pets.
+ *
+ * Each pet gets its own frameless, transparent, always-on-top BrowserWindow.
+ * The window follows the engine's world position; the renderer draws sprites.
+ * Transparent pixels let clicks pass through: the main process polls the
+ * cursor, hit-tests the sprite's actual alpha mask (or the play ball), and
+ * toggles setIgnoreMouseEvents accordingly. Dragging is handled here so the
+ * cursor can leave the little window without losing the drag.
+ */
+
+const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
+const { pathToFileURL } = require('node:url');
+const {
+  app,
+  BrowserWindow,
+  Menu,
+  Tray,
+  ipcMain,
+  nativeImage,
+  screen,
+  dialog,
+} = require('electron');
+
+const { PetEngine } = require('./pet-engine');
+const store = require('./store');
+const { listPets, loadPet, getWindowSize } = require('./pet-loader');
+
+const APP_ROOT = path.join(__dirname, '..');
+const PRELOAD_PATH = path.join(__dirname, 'preload.js');
+const RENDERER_PATH = path.join(__dirname, 'renderer', 'index.html');
+const TRAY_ICON_PATH = path.join(APP_ROOT, 'assets', 'tray-icon.png');
+const SMOKE = process.env.DESKTOP_PETS_SMOKE === '1';
+
+/** @type {Map<string, object>} pet id -> entry */
+const entries = new Map();
+const smokeErrors = [];
+
+let tray = null;
+let behaviorTimer = null;
+let hoverTimer = null;
+let saveTimer = null;
+let dragState = null;
+let hidden = false;
+let quitting = false;
+let startupComplete = false;
+let pendingPetRequests = [];
+
+// ---------------------------------------------------------------------------
+// Single instance: `desktop-pets run dog` while cat is already running should
+// add the dog to the existing app instead of starting a second tray icon.
+// ---------------------------------------------------------------------------
+
+const hasLock = app.requestSingleInstanceLock();
+
+if (!hasLock) {
+  app.quit();
+} else {
+  app.on('second-instance', (_event, argv) => {
+    const requested = getRequestedPets(argv);
+    if (!startupComplete) {
+      pendingPetRequests.push(...requested);
+      return;
+    }
+    if (requested.length) addPets(requested);
+    showPets();
+  });
+
+  app.on('window-all-closed', () => {
+    // Keep the tray app alive. Quit lives in the tray and pet context menus.
+  });
+
+  app.on('activate', () => {
+    if (entries.size) showPets();
+  });
+
+  app
+    .whenReady()
+    .then(start)
+    .catch((error) => {
+      console.error('[desktop-pets] failed to start:', error);
+      app.exit(1);
+    });
+}
+
+async function start() {
+  app.setName('desktop-pets');
+  Menu.setApplicationMenu(null);
+  if (process.platform === 'darwin' && app.dock) app.dock.hide();
+
+  store.configure(process.env.DESKTOP_PETS_DATA_DIR || app.getPath('userData'));
+  setupIpc();
+  createTray();
+
+  const requested = getRequestedPets(process.argv);
+  let initial = requested;
+
+  if (initial.length === 0) {
+    const { pets } = listPets();
+    if (pets.length === 0) {
+      failStart('No pets found. Expected pet packs in the "pets" folder.');
+      return;
+    }
+    initial = [(pets.find((pet) => pet.id === 'cat') || pets[0]).id];
+  }
+
+  const added = addPets(initial);
+  if (added === 0) {
+    failStart('Could not start any pets. See the terminal output for details.');
+    return;
+  }
+
+  startTimers();
+  startupComplete = true;
+
+  if (pendingPetRequests.length) {
+    addPets(pendingPetRequests);
+    pendingPetRequests = [];
+  }
+
+  app.on('before-quit', shutdown);
+
+  // A detached app has no terminal, but a deliberate `kill` should still save.
+  for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.on(signal, () => app.quit());
+  }
+
+  if (SMOKE) runSmokeTest();
+}
+
+function failStart(message) {
+  console.error(`[desktop-pets] ${message}`);
+  if (!SMOKE) dialog.showErrorBox('desktop-pets', message);
+  app.exit(1);
+}
+
+// ---------------------------------------------------------------------------
+// Pet lifecycle
+// ---------------------------------------------------------------------------
+
+function addPets(names) {
+  let added = 0;
+
+  for (const rawName of names) {
+    const name = String(rawName || '').trim();
+    if (!name || entries.has(name)) continue;
+
+    let pet;
+    try {
+      pet = loadPet(name);
+    } catch (error) {
+      console.error(`[desktop-pets] ${error.message}`);
+      continue;
+    }
+
+    const windowSize = getWindowSize(pet);
+    const bounds = screen.getPrimaryDisplay().workArea;
+    const loaded = store.loadPetStats(name);
+
+    if (loaded.saved) {
+      const minutes = Math.round(loaded.elapsedMs / 60000);
+      console.log(
+        `[desktop-pets] ${pet.name}: applied offline decay for ${minutes} minute(s) ` +
+          `(hunger ${Math.round(loaded.stats.hunger)}, happiness ${Math.round(loaded.stats.happiness)})`
+      );
+    }
+
+    const engine = new PetEngine({ pet, stats: loaded.stats, windowSize, bounds });
+    engine.x = findSpawnX(engine.x, windowSize, bounds);
+    const entry = {
+      name,
+      pet,
+      engine,
+      windowSize,
+      win: null,
+      ready: false,
+      interactive: false,
+      masks: new Map(),
+      readyPromise: null,
+      resolveReady: null,
+    };
+
+    createPetWindow(entry);
+    entries.set(name, entry);
+    added += 1;
+  }
+
+  rebuildTrayMenu();
+  return added;
+}
+
+/**
+ * Place a new pet in a free horizontal slot around the center. Without this,
+ * every pet starts at the same point and hides behind the one above it.
+ */
+function findSpawnX(defaultX, windowSize, bounds) {
+  const width = windowSize.width;
+  const maxX = bounds.x + bounds.width - width;
+  const occupied = [...entries.values()].map((entry) => entry.engine.x);
+  const minimumGap = Math.round(width * 0.6);
+  const step = Math.round(width * 0.7);
+
+  // The first pet belongs in the middle; later pets fan out around it.
+  if (occupied.every((x) => Math.abs(x - defaultX) >= minimumGap)) {
+    return Math.round(Math.min(maxX, Math.max(bounds.x, defaultX)));
+  }
+
+  for (let ring = 1; ring <= 12; ring += 1) {
+    for (const candidate of [defaultX + ring * step, defaultX - ring * step]) {
+      if (candidate < bounds.x || candidate > maxX) continue;
+      if (occupied.every((x) => Math.abs(x - candidate) >= minimumGap)) {
+        return Math.round(candidate);
+      }
+    }
+  }
+
+  return Math.round(Math.min(maxX, Math.max(bounds.x, defaultX)));
+}
+
+function createPetWindow(entry) {
+  const { width, height } = entry.windowSize;
+
+  const win = new BrowserWindow({
+    width,
+    height,
+    x: Math.round(entry.engine.x),
+    y: Math.round(entry.engine.y),
+    useContentSize: true,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    acceptFirstMouse: true,
+    show: false,
+    webPreferences: {
+      preload: PRELOAD_PATH,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: false,
+      spellcheck: false,
+    },
+  });
+
+  entry.win = win;
+  entry.readyPromise = new Promise((resolve) => {
+    entry.resolveReady = resolve;
+  });
+
+  win.removeMenu();
+  win.setMenuBarVisibility(false);
+  win.setSkipTaskbar(true);
+  win.setIgnoreMouseEvents(true, { forward: true });
+
+  if (process.platform === 'darwin') {
+    win.setAlwaysOnTop(true, 'floating');
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  } else {
+    win.setAlwaysOnTop(true);
+  }
+
+  win.once('ready-to-show', () => {
+    entry.ready = true;
+    if (!hidden) win.showInactive();
+    win.setIgnoreMouseEvents(true, { forward: true });
+    if (entry.resolveReady) entry.resolveReady();
+  });
+
+  win.loadFile(RENDERER_PATH).catch((error) => {
+    console.error(`[desktop-pets] failed to load renderer: ${error.message}`);
+    smokeErrors.push(`renderer load failed: ${error.message}`);
+  });
+
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (event) => event.preventDefault());
+
+  win.webContents.on('console-message', (_event, ...args) => {
+    const details = args[0] && typeof args[0] === 'object' ? args[0] : null;
+    const level = details ? details.level : args[0];
+    const message = details ? details.message : args[1];
+    const isError = level === 'error' || level === 3;
+    if (SMOKE || isError) {
+      console.log(`[renderer:${entry.name}] ${message}`);
+    }
+    if (isError) smokeErrors.push(`${entry.name}: ${message}`);
+  });
+
+  win.webContents.on('render-process-gone', (_event, details) => {
+    console.error(`[desktop-pets] ${entry.name} renderer exited: ${details.reason}`);
+    smokeErrors.push(`${entry.name}: renderer ${details.reason}`);
+  });
+
+  win.on('closed', () => {
+    entry.ready = false;
+    entry.win = null;
+    if (entries.get(entry.name) === entry) entries.delete(entry.name);
+    if (dragState && dragState.name === entry.name) stopDrag();
+    // Do not lose the last few seconds of stats when a window is closed alone.
+    try {
+      store.savePetState(entry.name, entry.engine.getSaveData(Date.now()));
+    } catch (error) {
+      console.error(`[desktop-pets] could not save ${entry.name}: ${error.message}`);
+    }
+    rebuildTrayMenu();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Per-frame simulation loop + persistence
+// ---------------------------------------------------------------------------
+
+function startTimers() {
+  if (behaviorTimer) return;
+
+  behaviorTimer = setInterval(() => {
+    const now = Date.now();
+    for (const entry of entries.values()) {
+      if (!entry.win || entry.win.isDestroyed()) continue;
+
+      const snapshot = entry.engine.tick(now);
+
+      if (!hidden) {
+        const targetX = Math.round(snapshot.x);
+        const targetY = Math.round(snapshot.y);
+        const [currentX, currentY] = entry.win.getPosition();
+        if (currentX !== targetX || currentY !== targetY) {
+          entry.win.setPosition(targetX, targetY, false);
+        }
+      }
+
+      if (!entry.win.webContents.isDestroyed()) {
+        entry.win.webContents.send('pet:state', snapshot);
+      }
+    }
+  }, 32);
+
+  hoverTimer = setInterval(updateHoverState, 45);
+  saveTimer = setInterval(saveAllPets, 15000);
+}
+
+function saveAllPets() {
+  if (entries.size === 0) return;
+  const now = Date.now();
+  const payload = {};
+  for (const entry of entries.values()) {
+    payload[entry.name] = entry.engine.getSaveData(now);
+  }
+  try {
+    store.savePetStates(payload);
+  } catch (error) {
+    console.error(`[desktop-pets] could not save stats: ${error.message}`);
+  }
+}
+
+function clearTimers() {
+  if (behaviorTimer) clearInterval(behaviorTimer);
+  if (hoverTimer) clearInterval(hoverTimer);
+  if (saveTimer) clearInterval(saveTimer);
+  behaviorTimer = null;
+  hoverTimer = null;
+  saveTimer = null;
+}
+
+function shutdown() {
+  if (quitting) return;
+  quitting = true;
+  stopDrag();
+  clearTimers();
+  saveAllPets();
+  if (tray && !tray.isDestroyed()) tray.destroy();
+}
+
+// ---------------------------------------------------------------------------
+// Click-through hit testing
+//
+// The window is only interactive while the cursor is over an opaque sprite
+// pixel or the play ball. Everything else passes through to the desktop.
+// ---------------------------------------------------------------------------
+
+function updateHoverState() {
+  if (hidden || dragState) return;
+  const cursor = screen.getCursorScreenPoint();
+
+  for (const entry of entries.values()) {
+    if (!entry.win || entry.win.isDestroyed() || !entry.ready) continue;
+
+    const over = isCursorOverInteractivePixel(entry, cursor);
+    if (over === entry.interactive) continue;
+
+    entry.interactive = over;
+    entry.win.setIgnoreMouseEvents(!over, { forward: true });
+  }
+}
+
+function isCursorOverInteractivePixel(entry, cursor) {
+  const { engine, pet } = entry;
+  const winX = engine.x;
+  const winY = engine.y;
+
+  const spriteLeft = winX + engine.innerX;
+  const spriteTop =
+    winY + entry.windowSize.height - pet.bottomPadding - engine.spriteHeight;
+
+  if (
+    cursor.x >= spriteLeft &&
+    cursor.x <= spriteLeft + engine.spriteWidth &&
+    cursor.y >= spriteTop &&
+    cursor.y <= spriteTop + engine.spriteHeight
+  ) {
+    const animation = pet.animations[engine.state] || pet.animations.idle;
+    const mask = getAlphaMask(entry, animation);
+
+    // Without a usable mask (unexpected image), fall back to the whole frame.
+    if (!mask) return true;
+
+    const age = Math.max(0, Date.now() - engine.stateStartedAt);
+    const frame = Math.floor((age / 1000) * animation.fps) % animation.frames;
+    const localX = (cursor.x - spriteLeft) / pet.scale;
+    const localY = (cursor.y - spriteTop) / pet.scale;
+    return mask.alphaAt(frame, localX, localY);
+  }
+
+  // The ball is draggable only while it exists.
+  if (engine.state === 'play' && engine.ball) {
+    const ballX = winX + engine.ball.x;
+    const ballY = winY + engine.ball.y;
+    const distance = Math.hypot(cursor.x - ballX, cursor.y - ballY);
+    if (distance <= engine.ball.radius + 6) return true;
+  }
+
+  return false;
+}
+
+function getAlphaMask(entry, animation) {
+  // Include the frame count in the key: packs are allowed to reuse a sheet
+  // between states, but the frame mapping must not leak between animations.
+  const cacheKey = `${animation.file}:${animation.frames}`;
+  if (entry.masks.has(cacheKey)) return entry.masks.get(cacheKey);
+
+  let mask = null;
+  try {
+    const image = nativeImage.createFromPath(path.join(entry.pet.directory, animation.file));
+    const size = image.getSize();
+    const bitmap = image.toBitmap();
+    const sheetWidth = entry.pet.frameWidth * animation.frames;
+
+    if (
+      size.width === sheetWidth &&
+      size.height === entry.pet.frameHeight &&
+      bitmap.length === sheetWidth * size.height * 4
+    ) {
+      mask = {
+        alphaAt(frame, frameX, frameY) {
+          const x = Math.floor(frameX);
+          const y = Math.floor(frameY);
+          if (x < 0 || y < 0 || x >= entry.pet.frameWidth || y >= entry.pet.frameHeight) {
+            return false;
+          }
+          const sheetX = Math.min(animation.frames - 1, Math.max(0, frame)) * entry.pet.frameWidth + x;
+          const index = (y * sheetWidth + sheetX) * 4 + 3;
+          return bitmap[index] > 16;
+        },
+      };
+    }
+  } catch (error) {
+    console.warn(`[desktop-pets] alpha mask unavailable for ${animation.file}: ${error.message}`);
+  }
+
+  entry.masks.set(cacheKey, mask);
+  return mask;
+}
+
+// ---------------------------------------------------------------------------
+// Dragging with the real cursor
+// ---------------------------------------------------------------------------
+
+function startDrag(entry) {
+  if (dragState || !entry.win || entry.win.isDestroyed()) return;
+  const now = Date.now();
+  if (!entry.engine.pickUp(now)) return;
+
+  const cursor = screen.getCursorScreenPoint();
+  if (SMOKE) console.log(`[smoke] drag start ${entry.name} at ${cursor.x},${cursor.y}`);
+  dragState = {
+    name: entry.name,
+    grabX: cursor.x - entry.engine.x,
+    grabY: cursor.y - entry.engine.y,
+    startedAt: now,
+    timer: setInterval(tickDrag, 16),
+  };
+
+  entry.interactive = true;
+  entry.win.setIgnoreMouseEvents(false);
+}
+
+function tickDrag() {
+  if (!dragState) return;
+  const entry = entries.get(dragState.name);
+  if (!entry || !entry.win || entry.win.isDestroyed()) {
+    stopDrag();
+    return;
+  }
+
+  const cursor = screen.getCursorScreenPoint();
+  entry.engine.setPosition(cursor.x - dragState.grabX, cursor.y - dragState.grabY);
+  entry.win.setPosition(
+    Math.round(entry.engine.x),
+    Math.round(entry.engine.y),
+    false
+  );
+
+  // If the pet hit a screen edge, re-anchor so it does not jump when the
+  // cursor comes back.
+  dragState.grabX = cursor.x - entry.engine.x;
+  dragState.grabY = cursor.y - entry.engine.y;
+
+  if (Date.now() - dragState.startedAt > 30000) stopDrag();
+}
+
+function endDrag(entry) {
+  if (!dragState || dragState.name !== entry.name) return;
+  if (SMOKE) console.log(`[smoke] drag end ${entry.name} at ${entry.engine.x},${entry.engine.y}`);
+  stopDrag();
+  if (entry.engine) entry.engine.drop(Date.now());
+  if (entry.win && !entry.win.isDestroyed()) {
+    entry.interactive = false;
+    entry.win.setIgnoreMouseEvents(true, { forward: true });
+  }
+}
+
+function stopDrag() {
+  if (!dragState) return;
+  clearInterval(dragState.timer);
+  dragState = null;
+}
+
+// ---------------------------------------------------------------------------
+// App menus, tray and visibility
+// ---------------------------------------------------------------------------
+
+function createTray() {
+  try {
+    let icon = nativeImage.createFromPath(TRAY_ICON_PATH);
+    if (icon.isEmpty()) throw new Error(`tray icon missing at ${TRAY_ICON_PATH}`);
+
+    const size = process.platform === 'darwin' ? 18 : 20;
+    icon = icon.resize({ width: size, height: size });
+
+    tray = new Tray(icon);
+    tray.setToolTip('desktop-pets');
+    tray.setContextMenu(buildTrayMenu());
+
+    if (process.platform === 'win32') {
+      tray.on('click', () => togglePets());
+    }
+  } catch (error) {
+    console.warn(`[desktop-pets] tray unavailable: ${error.message}`);
+    tray = null;
+  }
+}
+
+function buildTrayMenu() {
+  const running = new Set(entries.keys());
+  const { pets } = listPets();
+
+  const addItems = pets.map((pet) => ({
+    label: running.has(pet.id) ? `${pet.name} (running)` : pet.name,
+    enabled: !running.has(pet.id),
+    click: () => {
+      if (addPets([pet.id]) > 0) showPets();
+    },
+  }));
+
+  return Menu.buildFromTemplate([
+    {
+      label: hidden ? 'Show pets' : 'Hide pets',
+      click: () => togglePets(),
+    },
+    {
+      label: 'Add pet',
+      submenu:
+        addItems.length > 0
+          ? addItems
+          : [{ label: 'No pet packs installed', enabled: false }],
+    },
+    { type: 'separator' },
+    {
+      label: 'Quit',
+      click: () => app.quit(),
+    },
+  ]);
+}
+
+function rebuildTrayMenu() {
+  if (!tray || tray.isDestroyed()) return;
+  tray.setContextMenu(buildTrayMenu());
+}
+
+function showPets() {
+  if (entries.size === 0) return;
+  hidden = false;
+  for (const entry of entries.values()) {
+    if (!entry.win || entry.win.isDestroyed()) continue;
+    entry.win.showInactive();
+    entry.win.setIgnoreMouseEvents(true, { forward: true });
+    entry.interactive = false;
+  }
+  rebuildTrayMenu();
+}
+
+function hidePets() {
+  hidden = true;
+  for (const entry of entries.values()) {
+    if (!entry.win || entry.win.isDestroyed()) continue;
+    entry.win.hide();
+    entry.interactive = false;
+  }
+  rebuildTrayMenu();
+}
+
+function togglePets() {
+  if (hidden) showPets();
+  else hidePets();
+}
+
+function showPetMenu(entry) {
+  if (!entry.win || entry.win.isDestroyed()) return;
+  const sleeping = entry.engine.sleeping;
+
+  // Timestamps must be read inside the click handlers: a menu can stay open.
+  const menu = Menu.buildFromTemplate([
+    {
+      label: 'Feed',
+      click: () => {
+        if (entry.engine.feed(Date.now())) saveAllPets();
+      },
+    },
+    {
+      label: 'Play',
+      click: () => {
+        if (entry.engine.play(Date.now())) saveAllPets();
+      },
+    },
+    {
+      label: sleeping ? 'Wake' : 'Sleep',
+      click: () => {
+        entry.engine.toggleSleep(Date.now());
+      },
+    },
+    { type: 'separator' },
+    {
+      label: 'Stats',
+      click: () => showStats(entry),
+    },
+    { type: 'separator' },
+    {
+      label: 'Quit',
+      click: () => app.quit(),
+    },
+  ]);
+
+  menu.popup({ window: entry.win });
+}
+
+function showStats(entry) {
+  const snapshot = entry.engine.getSnapshot(Date.now());
+  const lines = [
+    `Hunger: ${Math.round(snapshot.stats.hunger)}/100`,
+    `Happiness: ${Math.round(snapshot.stats.happiness)}/100`,
+    '',
+    snapshot.sleeping ? 'Currently sleeping.' : 'Awake and keeping an eye on you.',
+  ];
+
+  dialog.showMessageBox({
+    type: 'info',
+    title: `${entry.pet.name}'s stats`,
+    message: `${entry.pet.name}'s stats`,
+    detail: lines.join('\n'),
+    buttons: ['OK'],
+    noLink: true,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// IPC
+// ---------------------------------------------------------------------------
+
+function entryForSender(sender) {
+  for (const entry of entries.values()) {
+    if (entry.win && !entry.win.isDestroyed() && entry.win.webContents.id === sender.id) {
+      return entry;
+    }
+  }
+  return null;
+}
+
+function setupIpc() {
+  ipcMain.handle('pet:init', (event) => {
+    const entry = entryForSender(event.sender);
+    if (!entry) throw new Error('Unknown pet window');
+
+    const { pet } = entry;
+    return {
+      pet: {
+        id: pet.id,
+        name: pet.name,
+        frameWidth: pet.frameWidth,
+        frameHeight: pet.frameHeight,
+        scale: pet.scale,
+        bottomPadding: pet.bottomPadding,
+        animations: pet.animations,
+      },
+      windowSize: entry.windowSize,
+      assetsUrl: pathToFileURL(`${pet.directory}${path.sep}`).href,
+      snapshot: entry.engine.getSnapshot(Date.now()),
+    };
+  });
+
+  ipcMain.handle('pet:action', (event, payload) => {
+    const entry = entryForSender(event.sender);
+    if (!entry || !payload || typeof payload.type !== 'string') return { ok: false };
+
+    const now = Date.now();
+    switch (payload.type) {
+      case 'feed': {
+        const ok = entry.engine.feed(now);
+        if (ok) saveAllPets();
+        return { ok };
+      }
+      case 'play': {
+        const ok = entry.engine.play(now);
+        if (ok) saveAllPets();
+        return { ok };
+      }
+      case 'toggle-sleep':
+        return { ok: true, ...entry.engine.toggleSleep(now) };
+      case 'pet':
+        return entry.engine.pet(now);
+      case 'drag-start':
+        startDrag(entry);
+        return { ok: true };
+      case 'drag-end':
+        endDrag(entry);
+        return { ok: true };
+      case 'ball-grab':
+        return { ok: entry.engine.grabBall(now) };
+      case 'ball-release':
+        return { ok: entry.engine.releaseBall() };
+      case 'context-menu':
+        showPetMenu(entry);
+        return { ok: true };
+      default:
+        return { ok: false };
+    }
+  });
+
+  ipcMain.on('pet:ball-move', (event, payload) => {
+    const entry = entryForSender(event.sender);
+    if (!entry || !payload) return;
+    const x = Number(payload.x);
+    const y = Number(payload.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    entry.engine.moveBall(x, y);
+  });
+
+  ipcMain.on('pet:ball-release', (event) => {
+    const entry = entryForSender(event.sender);
+    if (!entry) return;
+    entry.engine.releaseBall();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// CLI argument parsing (the CLI passes `--pets cat dog`)
+// ---------------------------------------------------------------------------
+
+function getRequestedPets(argv) {
+  const flagIndex = argv.indexOf('--pets');
+  if (flagIndex !== -1) {
+    const names = [];
+    for (let i = flagIndex + 1; i < argv.length; i += 1) {
+      if (argv[i].startsWith('--')) break;
+      names.push(argv[i]);
+    }
+    return [...new Set(names)];
+  }
+
+  // Dev convenience: `electron . cat`.
+  const startIndex = app.isPackaged ? 1 : 2;
+  return [
+    ...new Set(argv.slice(startIndex).filter((arg) => arg && !arg.startsWith('-'))),
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// Smoke test for development and CI-like verification. Runs a normal app for
+// a few seconds, exercises feed/play, captures each window and exits.
+// ---------------------------------------------------------------------------
+
+async function runSmokeTest() {
+  const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  try {
+    await Promise.race([
+      Promise.all([...entries.values()].map((entry) => entry.readyPromise)),
+      delay(10000),
+    ]);
+    await delay(1200);
+
+    const outputDir =
+      process.env.DESKTOP_PETS_SMOKE_OUT || path.join(os.tmpdir(), 'desktop-pets-smoke');
+    fs.mkdirSync(outputDir, { recursive: true });
+
+    for (const entry of entries.values()) {
+      if (!entry.win) continue;
+      const image = await entry.win.webContents.capturePage();
+      fs.writeFileSync(path.join(outputDir, `idle-${entry.name}.png`), image.toPNG());
+    }
+
+    const first = [...entries.values()][0];
+    if (first) {
+      first.engine.feed(Date.now());
+      await delay(350);
+      const food = await first.win.webContents.capturePage();
+      fs.writeFileSync(path.join(outputDir, 'food.png'), food.toPNG());
+
+      await delay(1800);
+      const feeding = await first.win.webContents.capturePage();
+      fs.writeFileSync(path.join(outputDir, 'feeding.png'), feeding.toPNG());
+
+      first.engine.play(Date.now());
+      await delay(1600);
+      const playing = await first.win.webContents.capturePage();
+      fs.writeFileSync(path.join(outputDir, 'playing.png'), playing.toPNG());
+
+      first.engine.startSleep(Date.now(), { silent: true });
+      await delay(1200);
+      const sleeping = await first.win.webContents.capturePage();
+      fs.writeFileSync(path.join(outputDir, 'sleeping.png'), sleeping.toPNG());
+
+      first.engine.wake(Date.now());
+      first.engine.stats.hunger = 5;
+      first.engine.enterHungry(Date.now());
+      await delay(600);
+      const hungry = await first.win.webContents.capturePage();
+      fs.writeFileSync(path.join(outputDir, 'hungry.png'), hungry.toPNG());
+
+      first.engine.pet(Date.now());
+      await delay(500);
+      const happy = await first.win.webContents.capturePage();
+      fs.writeFileSync(path.join(outputDir, 'happy.png'), happy.toPNG());
+    }
+
+    saveAllPets();
+
+    const report = {
+      smokeErrors,
+      pets: [...entries.values()].map((entry) => {
+        const snapshot = entry.engine.getSnapshot(Date.now());
+        return {
+          name: entry.name,
+          state: entry.engine.state,
+          stats: snapshot.stats,
+          window: entry.win ? entry.win.getPosition() : null,
+          engine: {
+            x: Math.round(entry.engine.x),
+            y: Math.round(entry.engine.y),
+            groundY: Math.round(entry.engine.groundY),
+            dragging: entry.engine.dragging,
+            falling: entry.engine.falling,
+          },
+        };
+      }),
+    };
+    fs.writeFileSync(path.join(outputDir, 'state.json'), JSON.stringify(report, null, 2));
+    console.log(`[smoke] output: ${outputDir}`);
+    console.log(`[smoke] renderer errors: ${smokeErrors.length}`);
+    console.log(`[smoke] states: ${JSON.stringify(report.pets)}`);
+
+    await delay(200);
+    app.exit(smokeErrors.length > 0 ? 1 : 0);
+  } catch (error) {
+    console.error('[smoke] failed:', error);
+    app.exit(1);
+  }
+}

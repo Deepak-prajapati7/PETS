@@ -1,0 +1,759 @@
+'use strict';
+
+/**
+ * The behavior and stats engine for a single pet.
+ *
+ * This module is deliberately free of Electron and DOM APIs. It owns the
+ * state machine, hunger/happiness decay, movement along the bottom of the
+ * screen, feeding, the bouncing ball, dragging and falling. The Electron main
+ * process calls tick() and applies the resulting snapshot to a window; the
+ * renderer only draws snapshots. That split keeps all rules unit-testable.
+ */
+
+const STATES = Object.freeze({
+  IDLE: 'idle',
+  WALK_LEFT: 'walk-left',
+  WALK_RIGHT: 'walk-right',
+  SLEEP: 'sleep',
+  EAT: 'eat',
+  PLAY: 'play',
+  HUNGRY: 'hungry',
+  HAPPY: 'happy',
+});
+
+const REQUIRED_ANIMATIONS = Object.freeze(Object.values(STATES));
+
+const TUNING = Object.freeze({
+  decisionMinMs: 3200,
+  decisionMaxMs: 8200,
+  walkMinMs: 2600,
+  walkMaxMs: 7200,
+  idleMinMs: 2600,
+  idleMaxMs: 6000,
+  walkSpeed: 46, // screen pixels per second
+  feedWalkSpeed: 110, // stage pixels per second while walking to food
+  playChaseSpeed: 165,
+  sleepMinMs: 18000,
+  sleepMaxMs: 36000,
+  hungerThreshold: 30,
+  hungerWarningCooldownMs: 16000,
+  hungerDecayPerMs: 1 / 40000, // one point every 40 seconds
+  happinessDecayPerMs: 1 / 70000, // one point every 70 seconds
+  sleepingDecayMultiplier: 0.2,
+  happyReactionMs: 1500,
+  hungryReactionMs: 4000,
+  eatMs: 2200,
+  playMs: 9000,
+  fallGravity: 2600,
+  maxTickMs: 5000,
+  pettingCooldownMs: 700,
+  feedHungerGain: 35,
+  feedHappinessGain: 4,
+  playHappinessGain: 7,
+  petHappinessGain: 1.5,
+});
+
+const OFFLINE_DECAY = Object.freeze({
+  maxElapsedMs: 7 * 24 * 60 * 60 * 1000,
+  hungerPerMinute: 0.25,
+  happinessPerMinute: 0.2,
+  maxHungerLoss: 55,
+  maxHappinessLoss: 45,
+});
+
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function round1(value) {
+  return Math.round(value * 10) / 10;
+}
+
+function randomBetween(random, min, max) {
+  return min + random() * (max - min);
+}
+
+/**
+ * Coerce arbitrary saved values into valid stats. Missing or invalid values
+ * become 100, which is what a brand-new pet starts with.
+ */
+function createStats(stats = {}) {
+  const hunger = Number(stats && stats.hunger);
+  const happiness = Number(stats && stats.happiness);
+  return {
+    hunger: clamp(Number.isFinite(hunger) ? round1(hunger) : 100, 0, 100),
+    happiness: clamp(Number.isFinite(happiness) ? round1(happiness) : 100, 0, 100),
+  };
+}
+
+/**
+ * Decay stats for a running pet. Sleeping pets get hungry and bored much more
+ * slowly. Values are intentionally not rounded here: ticking every ~32ms must
+ * accumulate into visible decay instead of being rounded away each tick.
+ */
+function decayStats(stats, elapsedMs, options = {}) {
+  const elapsed = Math.max(0, Number(elapsedMs) || 0);
+  const multiplier = options.sleeping ? TUNING.sleepingDecayMultiplier : 1;
+  return {
+    hunger: clamp(stats.hunger - elapsed * TUNING.hungerDecayPerMs * multiplier, 0, 100),
+    happiness: clamp(stats.happiness - elapsed * TUNING.happinessDecayPerMs * multiplier, 0, 100),
+  };
+}
+
+/**
+ * Decay applied once when a pet is loaded after the app was closed. Offline
+ * decay is deliberately gentle, capped by elapsed time and by the total loss,
+ * so a pet that has been ignored for a month is hungry and sad - never dead.
+ * A pet's stats can never go below zero.
+ */
+function applyOfflineDecay(stats, elapsedMs) {
+  const current = createStats(stats);
+  const elapsed = clamp(Number(elapsedMs) || 0, 0, OFFLINE_DECAY.maxElapsedMs);
+  const minutes = elapsed / 60000;
+  return {
+    hunger: clamp(
+      current.hunger - Math.min(OFFLINE_DECAY.maxHungerLoss, minutes * OFFLINE_DECAY.hungerPerMinute),
+      0,
+      100
+    ),
+    happiness: clamp(
+      current.happiness -
+        Math.min(OFFLINE_DECAY.maxHappinessLoss, minutes * OFFLINE_DECAY.happinessPerMinute),
+      0,
+      100
+    ),
+  };
+}
+
+class PetEngine {
+  /**
+   * @param {object} options
+   * @param {object} options.pet Pet config (frame size, scale, animations).
+   * @param {{hunger:number,happiness:number}} [options.stats] Starting stats.
+   * @param {{width:number,height:number}} options.windowSize Window size in CSS pixels.
+   * @param {{x:number,y:number,width:number,height:number}} [options.bounds] Screen work area.
+   * @param {() => number} [options.now] Clock, injectable for tests.
+   * @param {() => number} [options.random] RNG, injectable for tests.
+   */
+  constructor(options = {}) {
+    const {
+      pet,
+      stats,
+      windowSize,
+      bounds,
+      now = Date.now,
+      random = Math.random,
+    } = options;
+
+    if (!pet || !Number.isFinite(pet.frameWidth) || !Number.isFinite(pet.frameHeight)) {
+      throw new TypeError('PetEngine requires a pet config with frameWidth and frameHeight');
+    }
+    if (!windowSize || !Number.isFinite(windowSize.width) || !Number.isFinite(windowSize.height)) {
+      throw new TypeError('PetEngine requires a windowSize');
+    }
+
+    // Stored as petConfig so it cannot shadow the pet() interaction method.
+    this.petConfig = pet;
+    this.now = now;
+    this.random = random;
+
+    this.scale = Number(pet.scale) || 1;
+    this.spriteWidth = Math.round(pet.frameWidth * this.scale);
+    this.spriteHeight = Math.round(pet.frameHeight * this.scale);
+    this.bottomPadding = Number.isFinite(pet.bottomPadding) ? pet.bottomPadding : 8;
+    this.windowSize = {
+      width: Math.round(windowSize.width),
+      height: Math.round(windowSize.height),
+    };
+
+    this.bounds = bounds
+      ? { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }
+      : { x: 0, y: 0, width: this.windowSize.width, height: this.windowSize.height };
+
+    this.groundY = this.bounds.y + this.bounds.height - this.windowSize.height;
+    this.x = this.bounds.x + Math.round((this.bounds.width - this.windowSize.width) / 2);
+    this.y = this.groundY;
+    this.innerX = Math.round((this.windowSize.width - this.spriteWidth) / 2);
+    this.targetInnerX = this.innerX;
+
+    this.stats = createStats(stats);
+
+    const start = now();
+    this.state = STATES.IDLE;
+    this.stateStartedAt = start;
+    this.stateUntil = start + randomBetween(random, TUNING.idleMinMs, TUNING.idleMaxMs);
+    this.nextDecisionAt = this.stateUntil;
+    this.lastTickAt = start;
+    this.lastPetAt = -Infinity;
+    this.lastHungryAt = -Infinity;
+    this.lastBallBounceAt = -Infinity;
+
+    this.food = null;
+    this.ball = null;
+    this.bubble = null;
+    this.dragging = false;
+    this.falling = false;
+    this.velocityY = 0;
+  }
+
+  get sleeping() {
+    return this.state === STATES.SLEEP;
+  }
+
+  // -------------------------------------------------------------------------
+  // Window / screen integration
+  // -------------------------------------------------------------------------
+
+  /** Update the work area, e.g. when the window moves between displays. */
+  setBounds(bounds) {
+    if (!bounds) return;
+    this.bounds = { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
+    this.groundY = this.bounds.y + this.bounds.height - this.windowSize.height;
+    this.x = this.clampX(this.x);
+    this.y = Math.min(this.y, this.groundY);
+  }
+
+  clampX(x) {
+    return clamp(x, this.bounds.x, this.bounds.x + this.bounds.width - this.windowSize.width);
+  }
+
+  clampY(y) {
+    return clamp(y, this.bounds.y, this.groundY);
+  }
+
+  /** Move the whole pet window (used by dragging and by the main process). */
+  setPosition(x, y) {
+    this.x = this.clampX(x);
+    this.y = this.clampY(y);
+  }
+
+  // -------------------------------------------------------------------------
+  // Primary loop
+  // -------------------------------------------------------------------------
+
+  /**
+   * Advance the simulation. Returns a fresh UI snapshot. dt is capped so that
+   * suspending the laptop or a delayed timer cannot teleport the pet or wipe
+   * out its stats in one step.
+   */
+  tick(now = this.now()) {
+    const dt = clamp(now - this.lastTickAt, 0, TUNING.maxTickMs);
+    this.lastTickAt = now;
+
+    if (!this.dragging) {
+      this.stats = decayStats(this.stats, dt, { sleeping: this.sleeping });
+    }
+
+    this.update(now, dt);
+
+    if (this.bubble && now >= this.bubble.until) {
+      this.bubble = null;
+    }
+
+    return this.getSnapshot(now);
+  }
+
+  update(now, dt) {
+    if (this.dragging) return;
+
+    if (this.falling) {
+      this.updateFalling(now, dt);
+      return;
+    }
+
+    switch (this.state) {
+      case STATES.SLEEP:
+        if (now >= this.stateUntil) this.wake(now);
+        return;
+
+      case STATES.EAT:
+        if (now >= this.stateUntil) this.finishEat(now);
+        return;
+
+      case STATES.PLAY:
+        this.updatePlay(now, dt);
+        return;
+
+      case STATES.HAPPY:
+      case STATES.HUNGRY:
+        if (now >= this.stateUntil) {
+          this.startIdle(now, randomBetween(this.random, 1400, 3200));
+        }
+        return;
+
+      case STATES.WALK_LEFT:
+      case STATES.WALK_RIGHT:
+        if (this.food) {
+          this.updateFood(now, dt);
+          return;
+        }
+        this.updateWalk(now, dt);
+        return;
+
+      default:
+        break;
+    }
+
+    if (this.food) {
+      this.updateFood(now, dt);
+      return;
+    }
+
+    if (now >= this.nextDecisionAt) {
+      this.decide(now);
+      return;
+    }
+
+    // While idle, occasionally remind the player that the pet is hungry.
+    if (
+      this.stats.hunger <= TUNING.hungerThreshold &&
+      now - this.lastHungryAt > TUNING.hungerWarningCooldownMs &&
+      !this.bubble
+    ) {
+      this.setBubble("I'm hungry...", now, 4000);
+    }
+
+    this.moveInner(this.centeredInnerX(), 60 * (dt / 1000));
+  }
+
+  updateWalk(now, dt) {
+    const direction = this.state === STATES.WALK_RIGHT ? 1 : -1;
+    this.x = this.clampX(this.x + direction * TUNING.walkSpeed * (dt / 1000));
+
+    const minX = this.bounds.x;
+    const maxX = this.bounds.x + this.bounds.width - this.windowSize.width;
+
+    if (this.x <= minX && direction < 0) {
+      this.flip(1, now);
+    } else if (this.x >= maxX && direction > 0) {
+      this.flip(-1, now);
+    }
+
+    if (now >= this.stateUntil) {
+      this.startIdle(now, randomBetween(this.random, 1800, 4200));
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Behavior state machine
+  // -------------------------------------------------------------------------
+
+  setState(state, now, durationMs = 0) {
+    this.state = state;
+    this.stateStartedAt = now;
+    this.stateUntil = durationMs > 0 ? now + durationMs : 0;
+    this.nextDecisionAt = this.stateUntil || now;
+  }
+
+  setBubble(text, now, durationMs = 2500) {
+    this.bubble = { text, until: now + durationMs };
+  }
+
+  startIdle(now, durationMs = randomBetween(this.random, TUNING.idleMinMs, TUNING.idleMaxMs)) {
+    this.setState(STATES.IDLE, now, durationMs);
+    this.nextDecisionAt = now + durationMs;
+  }
+
+  startWalk(now, direction = this.random() < 0.5 ? -1 : 1) {
+    const state = direction >= 0 ? STATES.WALK_RIGHT : STATES.WALK_LEFT;
+    this.state = state;
+    this.stateStartedAt = now;
+    this.stateUntil = now + randomBetween(this.random, TUNING.walkMinMs, TUNING.walkMaxMs);
+    this.nextDecisionAt = this.stateUntil;
+  }
+
+  flip(direction, now) {
+    const nextState = direction >= 0 ? STATES.WALK_RIGHT : STATES.WALK_LEFT;
+    if (this.state === nextState) return;
+    this.state = nextState;
+    this.stateStartedAt = now;
+  }
+
+  decide(now) {
+    if (
+      this.stats.hunger <= TUNING.hungerThreshold &&
+      now - this.lastHungryAt > TUNING.hungerWarningCooldownMs &&
+      this.random() < 0.6
+    ) {
+      this.enterHungry(now);
+      return;
+    }
+
+    const roll = this.random();
+    if (roll < 0.36) {
+      this.startWalk(now);
+    } else if (roll < 0.56) {
+      this.startIdle(now);
+    } else if (roll < 0.78) {
+      const currentDirection = this.state === STATES.WALK_LEFT ? 1 : -1;
+      this.startWalk(now, currentDirection);
+    } else if (roll < 0.9) {
+      this.startIdle(now, randomBetween(this.random, 5500, 9500));
+    } else {
+      this.startSleep(now);
+    }
+  }
+
+  enterHungry(now) {
+    this.lastHungryAt = now;
+    this.setState(STATES.HUNGRY, now, TUNING.hungryReactionMs);
+    this.setBubble("I'm hungry...", now, TUNING.hungryReactionMs);
+  }
+
+  startSleep(now, options = {}) {
+    if (this.dragging || this.falling) return false;
+    this.food = null;
+    this.ball = null;
+    this.innerX = this.centeredInnerX();
+    this.setState(STATES.SLEEP, now, randomBetween(this.random, TUNING.sleepMinMs, TUNING.sleepMaxMs));
+    if (!options.silent) this.setBubble('Zzz...', now, 3200);
+    return true;
+  }
+
+  wake(now = this.now()) {
+    if (this.state !== STATES.SLEEP) return false;
+    this.startIdle(now, randomBetween(this.random, 1200, 2600));
+    return true;
+  }
+
+  toggleSleep(now) {
+    if (this.state === STATES.SLEEP) return { sleeping: false, changed: this.wake(now) };
+    return { sleeping: true, changed: this.startSleep(now) };
+  }
+
+  // -------------------------------------------------------------------------
+  // Feeding
+  // -------------------------------------------------------------------------
+
+  /** Drop a snack into the stage. The pet walks over, then eats it. */
+  feed(now = this.now()) {
+    if (this.dragging || this.falling) return false;
+    if (this.state === STATES.EAT || this.food) return false;
+    if (this.state === STATES.PLAY) {
+      this.ball = null;
+    }
+
+    const size = 16;
+    const margin = 14;
+    const leftSide = this.random() < 0.5;
+    const x = leftSide ? margin : this.windowSize.width - margin - size;
+
+    this.food = {
+      x,
+      y: -size,
+      size,
+      vy: 0,
+      landed: false,
+    };
+    this.targetInnerX = clamp(
+      x + size / 2 - this.spriteWidth / 2,
+      0,
+      this.windowSize.width - this.spriteWidth
+    );
+    this.setState(STATES.IDLE, now);
+    this.setBubble('Snack time!', now, 1500);
+    return true;
+  }
+
+  updateFood(now, dt) {
+    const food = this.food;
+    if (!food) return;
+
+    const seconds = dt / 1000;
+    if (!food.landed) {
+      food.vy += 900 * seconds;
+      food.y += food.vy * seconds;
+      const ground = this.windowSize.height - this.bottomPadding - food.size;
+      if (food.y >= ground) {
+        food.y = ground;
+        food.vy = 0;
+        food.landed = true;
+      }
+    }
+
+    this.moveInner(this.targetInnerX, TUNING.feedWalkSpeed * seconds);
+
+    const foodCenter = food.x + food.size / 2;
+    const petLeft = this.innerX;
+    const petRight = this.innerX + this.spriteWidth;
+    if (food.landed && foodCenter >= petLeft - 6 && foodCenter <= petRight + 6) {
+      this.beginEat(now);
+    }
+  }
+
+  beginEat(now) {
+    this.food = null;
+    this.stats = createStats({
+      hunger: this.stats.hunger + TUNING.feedHungerGain,
+      happiness: this.stats.happiness + TUNING.feedHappinessGain,
+    });
+    this.setState(STATES.EAT, now, TUNING.eatMs);
+    this.setBubble('Nom nom nom', now, 1700);
+  }
+
+  finishEat(now) {
+    this.stats.happiness = clamp(this.stats.happiness + 3, 0, 100);
+    this.setState(STATES.HAPPY, now, TUNING.happyReactionMs);
+    this.setBubble('Yum!', now, TUNING.happyReactionMs);
+  }
+
+  // -------------------------------------------------------------------------
+  // Play / ball
+  // -------------------------------------------------------------------------
+
+  /** Spawn a bouncing ball and chase it for a while. */
+  play(now = this.now()) {
+    if (this.dragging || this.falling) return false;
+    if (this.state === STATES.PLAY) return false;
+
+    this.food = null;
+    this.ball = {
+      x: this.windowSize.width / 2,
+      y: 44,
+      vx: (this.random() < 0.5 ? -1 : 1) * randomBetween(this.random, 70, 120),
+      vy: -20,
+      radius: 8,
+      grabbed: false,
+    };
+    this.lastBallBounceAt = -Infinity;
+    this.setState(STATES.PLAY, now, TUNING.playMs);
+    this.setBubble('Playtime!', now, 1400);
+    return true;
+  }
+
+  updatePlay(now, dt) {
+    const ball = this.ball;
+    if (!ball) return;
+
+    const seconds = dt / 1000;
+    const floor = this.windowSize.height - this.bottomPadding - ball.radius;
+    const stageWidth = this.windowSize.width;
+
+    if (!ball.grabbed) {
+      ball.vy += 700 * seconds;
+      ball.x += ball.vx * seconds;
+      ball.y += ball.vy * seconds;
+
+      if (ball.x < ball.radius) {
+        ball.x = ball.radius;
+        ball.vx = Math.abs(ball.vx) * 0.86;
+      } else if (ball.x > stageWidth - ball.radius) {
+        ball.x = stageWidth - ball.radius;
+        ball.vx = -Math.abs(ball.vx) * 0.86;
+      }
+
+      if (ball.y > floor) {
+        ball.y = floor;
+        ball.vy = -Math.abs(ball.vy) * 0.82;
+        if (Math.abs(ball.vy) < 90) ball.vy = -260;
+      } else if (ball.y < ball.radius) {
+        ball.y = ball.radius;
+        ball.vy = Math.abs(ball.vy);
+      }
+    }
+
+    const target = clamp(ball.x - this.spriteWidth / 2, 0, stageWidth - this.spriteWidth);
+    this.moveInner(target, TUNING.playChaseSpeed * seconds);
+
+    const petCenter = this.innerX + this.spriteWidth / 2;
+    const ballIsReachable =
+      ball.y > this.windowSize.height - this.bottomPadding - this.spriteHeight - 24;
+    if (
+      !ball.grabbed &&
+      ballIsReachable &&
+      Math.abs(petCenter - ball.x) < this.spriteWidth / 2 + ball.radius &&
+      now - this.lastBallBounceAt > 650
+    ) {
+      ball.vy = -Math.min(440, 280 + Math.abs(ball.vy) * 0.2);
+      ball.vx = (ball.x < stageWidth / 2 ? 1 : -1) * (70 + this.random() * 100);
+      this.lastBallBounceAt = now;
+      this.stats.happiness = clamp(this.stats.happiness + 2, 0, 100);
+      this.setBubble('Boing!', now, 700);
+    }
+
+    if (now >= this.stateUntil) {
+      this.finishPlay(now);
+    }
+  }
+
+  finishPlay(now) {
+    this.ball = null;
+    this.innerX = this.centeredInnerX();
+    this.stats.happiness = clamp(this.stats.happiness + TUNING.playHappinessGain, 0, 100);
+    this.setState(STATES.HAPPY, now, 1800);
+    this.setBubble('That was fun!', now, 1800);
+  }
+
+  grabBall(now = this.now()) {
+    if (this.state !== STATES.PLAY || !this.ball) return false;
+    this.ball.grabbed = true;
+    this.ball.vx = 0;
+    this.ball.vy = 0;
+    return true;
+  }
+
+  moveBall(x, y) {
+    if (!this.ball) return false;
+    const radius = this.ball.radius;
+    this.ball.x = clamp(Number(x) || 0, radius, this.windowSize.width - radius);
+    this.ball.y = clamp(Number(y) || 0, radius, this.windowSize.height - this.bottomPadding - radius);
+    if (this.ball.grabbed) {
+      this.ball.vx = 0;
+      this.ball.vy = 0;
+    }
+    return true;
+  }
+
+  releaseBall() {
+    if (!this.ball) return false;
+    this.ball.grabbed = false;
+    this.ball.vy = -120;
+    this.ball.vx = this.random() < 0.5 ? -60 : 60;
+    return true;
+  }
+
+  // -------------------------------------------------------------------------
+  // Petting, dragging and dropping
+  // -------------------------------------------------------------------------
+
+  /** A click on the sprite. Returns whether the UI should show hearts. */
+  pet(now = this.now()) {
+    if (this.dragging || this.falling) return { hearts: false };
+    if (now - this.lastPetAt < TUNING.pettingCooldownMs) return { hearts: false };
+
+    this.lastPetAt = now;
+    this.stats.happiness = clamp(this.stats.happiness + TUNING.petHappinessGain, 0, 100);
+
+    if (this.state === STATES.SLEEP) {
+      this.wake(now);
+      this.setBubble('Huh?', now, 1100);
+      return { hearts: true };
+    }
+
+    if (this.state !== STATES.EAT && this.state !== STATES.PLAY) {
+      // A happy reaction replaces whatever the pet was saying (for example the
+      // hungry reminder), otherwise the bubble and face contradict each other.
+      this.bubble = null;
+      this.setState(STATES.HAPPY, now, 1300);
+    }
+    return { hearts: true };
+  }
+
+  pickUp(now = this.now()) {
+    if (this.dragging) return false;
+    this.dragging = true;
+    this.falling = false;
+    this.velocityY = 0;
+    this.food = null;
+    this.ball = null;
+    this.setState(STATES.IDLE, now);
+    this.setBubble('Whoa!', now, 1100);
+    return true;
+  }
+
+  drop(now = this.now()) {
+    if (!this.dragging) return false;
+    this.dragging = false;
+    this.falling = true;
+    this.velocityY = 0;
+    this.state = STATES.IDLE;
+    this.stateStartedAt = now;
+    this.stateUntil = 0;
+    this.bubble = null;
+    return true;
+  }
+
+  updateFalling(now, dt) {
+    const seconds = dt / 1000;
+    this.velocityY += TUNING.fallGravity * seconds;
+    this.y += this.velocityY * seconds;
+
+    if (this.y >= this.groundY) {
+      this.y = this.groundY;
+      this.velocityY = 0;
+      this.falling = false;
+      this.setState(STATES.HAPPY, now, 1000);
+      this.setBubble(this.random() < 0.5 ? 'Oof!' : 'Wheee!', now, 1000);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Movement helpers
+  // -------------------------------------------------------------------------
+
+  centeredInnerX() {
+    return Math.round((this.windowSize.width - this.spriteWidth) / 2);
+  }
+
+  moveInner(target, maxDelta) {
+    const limit = this.windowSize.width - this.spriteWidth;
+    const clampedTarget = clamp(target, 0, limit);
+    const delta = clampedTarget - this.innerX;
+    const step = Math.sign(delta) * Math.min(Math.abs(delta), Math.max(0, maxDelta));
+    this.innerX = clamp(this.innerX + step, 0, limit);
+  }
+
+  // -------------------------------------------------------------------------
+  // Snapshots and persistence
+  // -------------------------------------------------------------------------
+
+  getSnapshot(now = this.now()) {
+    const hunger = clamp(round1(this.stats.hunger), 0, 100);
+    const happiness = clamp(round1(this.stats.happiness), 0, 100);
+    return {
+      state: this.state,
+      stateAgeMs: Math.max(0, now - this.stateStartedAt),
+      x: this.x,
+      y: this.y,
+      innerX: round1(this.innerX),
+      stats: { hunger, happiness },
+      sleeping: this.state === STATES.SLEEP,
+      dragging: this.dragging,
+      falling: this.falling,
+      hungry: hunger <= TUNING.hungerThreshold,
+      bubble: this.bubble && now < this.bubble.until ? { text: this.bubble.text } : null,
+      food: this.food
+        ? {
+            x: round1(this.food.x),
+            y: round1(this.food.y),
+            size: this.food.size,
+            landed: this.food.landed,
+          }
+        : null,
+      ball: this.ball
+        ? {
+            x: round1(this.ball.x),
+            y: round1(this.ball.y),
+            radius: this.ball.radius,
+            grabbed: this.ball.grabbed,
+          }
+        : null,
+      windowSize: this.windowSize,
+      spriteWidth: this.spriteWidth,
+      spriteHeight: this.spriteHeight,
+      bottomPadding: this.bottomPadding,
+    };
+  }
+
+  /** Compact data written to the state file. */
+  getSaveData(now = this.now()) {
+    return {
+      hunger: round1(this.stats.hunger),
+      happiness: round1(this.stats.happiness),
+      updatedAt: now,
+    };
+  }
+}
+
+module.exports = {
+  PetEngine,
+  STATES,
+  REQUIRED_ANIMATIONS,
+  TUNING,
+  OFFLINE_DECAY,
+  createStats,
+  decayStats,
+  applyOfflineDecay,
+  clamp,
+  round1,
+};

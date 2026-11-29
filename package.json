@@ -1,0 +1,57 @@
+{
+  "name": "desktop-pets",
+  "version": "1.0.0",
+  "description": "Animated pixel pets that live on your desktop. Feed them, play with them, and install with one command.",
+  "keywords": [
+    "desktop",
+    "pet",
+    "electron",
+    "pixel-art",
+    "sprite",
+    "tamagotchi",
+    "desktop-pet",
+    "always-on-top"
+  ],
+  "license": "MIT",
+  "author": "desktop-pets contributors",
+  "homepage": "https://github.com/Deepak-prajapati7/desktop-pets#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Deepak-prajapati7/desktop-pets.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Deepak-prajapati7/desktop-pets/issues"
+  },
+  "main": "src/main.js",
+  "bin": {
+    "desktop-pets": "bin/cli.js"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "pets/",
+    "assets/",
+    "scripts/",
+    "README.md",
+    "CONTRIBUTING.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "start": "electron .",
+    "sprites": "node scripts/generate-placeholder-sprites.js",
+    "test": "node --test",
+    "smoke": "node scripts/smoke.js",
+    "prepublishOnly": "npm test"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "os": [
+    "darwin",
+    "linux",
+    "win32"
+  ],
+  "dependencies": {
+    "electron": "^45.5.0"
+  }
+}

@@ -1,0 +1,264 @@
+:root {
+  --sprite-w: 144px;
+  --sprite-h: 144px;
+  --bottom-pad: 8px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+#stage {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+
+/* --- Pet ---------------------------------------------------------------- */
+
+#pet-layer {
+  position: absolute;
+  bottom: var(--bottom-pad);
+  left: 0;
+  width: var(--sprite-w);
+  height: var(--sprite-h);
+  z-index: 3;
+  will-change: left;
+}
+
+#sprite {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  cursor: grab;
+  display: block;
+}
+
+#pet-layer.dragging #sprite {
+  cursor: grabbing;
+}
+
+#pet-layer.dragging {
+  filter: drop-shadow(0 8px 5px rgba(0, 0, 0, 0.22));
+}
+
+#shadow {
+  position: absolute;
+  left: 50%;
+  bottom: -1px;
+  width: 62%;
+  height: 12px;
+  transform: translateX(-50%);
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.26), transparent 72%);
+  pointer-events: none;
+  z-index: -1;
+}
+
+/* --- Speech bubble ------------------------------------------------------ */
+
+#bubble {
+  position: absolute;
+  bottom: calc(100% + 9px);
+  left: 50%;
+  transform: translateX(-50%) translateY(3px) scale(0.94);
+  transform-origin: 50% 100%;
+  max-width: 240px;
+  padding: 5px 9px 6px;
+  border: 2px solid #362a2f;
+  border-radius: 10px;
+  background: #fffaf0;
+  color: #362a2f;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.1px;
+  white-space: nowrap;
+  box-shadow: 0 3px 0 rgba(54, 42, 47, 0.18);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease, transform 120ms ease;
+  z-index: 6;
+}
+
+#bubble.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0) scale(1);
+}
+
+#bubble::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  transform: translate(-50%, -5px) rotate(45deg);
+  background: #fffaf0;
+  border-right: 2px solid #362a2f;
+  border-bottom: 2px solid #362a2f;
+}
+
+#bubble.error {
+  background: #ffe9e9;
+  border-color: #6b2020;
+  color: #6b2020;
+}
+
+/* --- Hearts ------------------------------------------------------------- */
+
+#hearts {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 8;
+}
+
+.heart {
+  position: absolute;
+  bottom: 55%;
+  font-family: ui-monospace, monospace;
+  font-size: 15px;
+  font-weight: 700;
+  color: #ff5c8a;
+  text-shadow: 1px 1px 0 #4a2530, -1px 1px 0 #4a2530, 1px -1px 0 #4a2530, -1px -1px 0 #4a2530;
+  animation: heart-float 950ms ease-out forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes heart-float {
+  0% {
+    opacity: 0;
+    transform: translate(0, 6px) scale(0.6);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--drift, 0px), -46px) scale(0.9);
+  }
+}
+
+/* --- Sleep Zs ----------------------------------------------------------- */
+
+#zzz {
+  position: absolute;
+  left: 72%;
+  bottom: calc(100% - 20px);
+  display: none;
+  width: 40px;
+  height: 42px;
+  pointer-events: none;
+  z-index: 5;
+}
+
+#pet-layer.sleeping #zzz {
+  display: block;
+}
+
+#zzz span {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  color: #fffaf0;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  text-shadow: 1px 1px 0 #362a2f, -1px -1px 0 #362a2f, 1px -1px 0 #362a2f, -1px 1px 0 #362a2f;
+  opacity: 0;
+  animation: zzz-float 2.6s ease-out infinite;
+}
+
+#zzz span:nth-child(2) {
+  font-size: 14px;
+  animation-delay: 0.8s;
+}
+
+#zzz span:nth-child(3) {
+  font-size: 17px;
+  animation-delay: 1.6s;
+}
+
+@keyframes zzz-float {
+  0% {
+    opacity: 0;
+    transform: translate(0, 4px) scale(0.7);
+  }
+  25% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(16px, -34px) scale(1.15);
+  }
+}
+
+/* --- Food --------------------------------------------------------------- */
+
+#food {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  image-rendering: pixelated;
+  pointer-events: none;
+  z-index: 2;
+  filter: drop-shadow(0 2px 1px rgba(0, 0, 0, 0.18));
+}
+
+#food.hidden {
+  display: none;
+}
+
+/* --- Ball --------------------------------------------------------------- */
+
+#ball {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ff9b9b 0 18%, #e44545 45%, #a51f1f 100%);
+  box-shadow: inset -2px -2px 0 rgba(70, 0, 0, 0.28), 0 2px 2px rgba(0, 0, 0, 0.18);
+  cursor: grab;
+  z-index: 4;
+}
+
+#ball::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 4px;
+  width: 4px;
+  height: 3px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.6);
+}
+
+#ball.grabbed {
+  cursor: grabbing;
+}
+
+#ball.hidden {
+  display: none;
+}
+
+#bubble.error {
+  white-space: normal;
+}
