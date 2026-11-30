@@ -50,7 +50,12 @@ desktop-pets run cat
   installer package may prefer a newer Node, so Node 22+ is recommended if the
   first-run Electron download gives you trouble.
 - A desktop session with a compositor/window manager.
-- About 300 MB of disk space for Electron and the app.
+- About 250 MB of disk space for Electron and the app. Electron ships its
+  whole Chromium build, so the runtime is nearly all of that; `npm install`
+  automatically deletes the UI languages other than English, Chrome's unused
+  starter app and Electron's installer-only packages (about 35 MB on macOS and
+  more on Windows). Set `DESKTOP_PETS_FULL_ELECTRON=1` before installing to keep
+  the full runtime, or run `npm run trim` by hand afterwards.
 
 The first `run` downloads the Electron runtime (roughly 100-120 MB) and may take
 a minute. Later launches start immediately.

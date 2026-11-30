@@ -27,7 +27,7 @@
     "desktop-pets": "bin/cli.js"
   },
   "files": [
-    "bin/",
+    "bin/cli.js",
     "src/",
     "pets/",
     "assets/",
@@ -38,6 +38,8 @@
   ],
   "scripts": {
     "start": "electron .",
+    "postinstall": "node scripts/trim-electron.js",
+    "trim": "node scripts/trim-electron.js",
     "sprites": "node scripts/generate-placeholder-sprites.js",
     "test": "node --test",
     "smoke": "node scripts/smoke.js",

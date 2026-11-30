@@ -1,0 +1,48 @@
+.pet-menu {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: calc(var(--bottom-pad) + var(--sprite-h) + 6px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px;
+  margin: 0;
+  border-radius: 12px;
+  background: rgba(22, 20, 28, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.35);
+  font: 13px/1.2 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: #f4eef6;
+  pointer-events: auto;
+}
+
+.pet-menu[hidden] {
+  display: none;
+}
+
+.pet-menu button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  padding: 7px 9px;
+  border-radius: 7px;
+  cursor: default;
+}
+
+.pet-menu button:hover,
+.pet-menu button:focus-visible {
+  background: rgba(255, 255, 255, 0.1);
+  outline: none;
+}
+
+.pet-menu hr {
+  height: 1px;
+  margin: 4px 2px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.12);
+}

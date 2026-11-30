@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ws://127.0.0.1:* http://127.0.0.1:*"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>desktop-pets</title>
+    <link rel="stylesheet" href="/src/renderer/styles.css" />
+    <link rel="stylesheet" href="pet-menu.css" />
+  </head>
+  <body>
+    <div id="stage">
+      <canvas id="food" width="16" height="16" class="hidden" aria-hidden="true"></canvas>
+      <div id="ball" class="hidden" aria-hidden="true"></div>
+
+      <div id="pet-layer">
+        <div id="zzz" aria-hidden="true"><span>z</span><span>z</span><span>z</span></div>
+        <div id="bubble" role="status"></div>
+        <div id="hearts" aria-hidden="true"></div>
+        <div id="shadow" aria-hidden="true"></div>
+        <canvas id="sprite" aria-label="desktop pet"></canvas>
+      </div>
+    </div>
+
+    <nav id="menu" class="pet-menu" hidden aria-label="Pet actions">
+      <button type="button" data-act="feed">Feed</button>
+      <button type="button" data-act="sleep">Sleep</button>
+      <button type="button" data-act="run">Running</button>
+      <button type="button" data-act="play">Playing</button>
+      <button type="button" data-act="jump">Jumping</button>
+      <hr />
+      <button type="button" data-act="stats">Stats</button>
+      <hr />
+      <button type="button" data-act="remove">Remove pet</button>
+      <button type="button" data-act="quit">Quit</button>
+    </nav>
+
+    <script src="js/neutralino.js"></script>
+    <script src="js/bridge-pet.js"></script>
+    <script src="/src/renderer/renderer.js"></script>
+  </body>
+</html>

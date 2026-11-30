@@ -26,3 +26,9 @@ Thumbs.db
 
 # Local agent workspace metadata
 .freebuff/
+
+# Neutralino runtime + build output
+bin/
+.tmp/
+dist/
+resources.neu
