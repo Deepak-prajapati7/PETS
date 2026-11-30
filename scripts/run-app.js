@@ -26,6 +26,37 @@ function binaryName() {
   }
 }
 
+const BINARY = binaryName();
+
+function killAllNeutralino() {
+  try {
+    if (process.platform === 'win32') {
+      spawnSync('taskkill', ['/IM', BINARY, '/T', '/F'], { stdio: 'ignore' });
+    } else {
+      // Neutralino spawns each window as its own process (and its own process
+      // group), so killing the controller's tree alone leaves pet windows
+      // behind. Kill every process whose name matches the runtime binary.
+      let pids = [];
+      try {
+        const out = spawnSync('pgrep', ['-x', BINARY], { encoding: 'utf8' });
+        pids = (out.stdout || '').split(/\n/).map((s) => s.trim()).filter(Boolean);
+      } catch {
+        /* pgrep missing */
+      }
+      for (const p of pids) {
+        try { process.kill(Number(p), 'SIGTERM'); } catch { /* gone */ }
+      }
+      setTimeout(() => {
+        for (const p of pids) {
+          try { process.kill(Number(p), 'SIGKILL'); } catch { /* gone */ }
+        }
+      }, 1500).unref();
+    }
+  } catch {
+    /* nothing to kill */
+  }
+}
+
 function killTree(pid) {
   if (!pid) return;
   try {
@@ -53,6 +84,8 @@ function killTree(pid) {
   } catch {
     /* nothing to kill */
   }
+  // Pet windows live in their own process groups, so also sweep by name.
+  killAllNeutralino();
 }
 
 const binary = path.join(ROOT, 'bin', binaryName());
