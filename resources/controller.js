@@ -717,6 +717,19 @@
   await addPets(initial);
   if (!traySetOnce) await rebuildTray();
   await publishIpc(true);
+
+  // This window only hosts the timers and the tray. Left at 32x32 in the top
+  // corner it showed up as a small "desktop-pets" box over a pet, so shrink it
+  // to a single pixel in the bottom corner and drop it below other windows.
+  try {
+    await Neutralino.window.setAlwaysOnTop(false);
+    await Neutralino.window.setSize({ width: 1, height: 1 });
+    await Neutralino.window.move(screenArea.width - 2, screenArea.height - 2);
+    await dbg('controller window size', JSON.stringify(await Neutralino.window.getSize()));
+  } catch (error) {
+    await dbg('could not tuck controller window away', String(error && error.message));
+  }
+
   await dbg('pets started', JSON.stringify([...entries.keys()]));
   log(`running: ${[...entries.keys()].join(', ')}`);
 
