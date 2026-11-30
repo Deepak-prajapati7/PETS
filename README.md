@@ -120,6 +120,24 @@ a pet and choosing **Quit**.
 `desktop-pets help`, `-h` and `-v` work as aliases too. All of these run from the
 global install shown above.
 
+### Run from a source checkout
+
+Start the app from the repository root in a terminal:
+
+```bash
+npm run dev
+```
+
+Press **Ctrl+C** to stop it: the runner terminates the controller and every pet
+window, so nothing is left running. From a second terminal (or on Windows,
+where Ctrl+C does not reach every child process) use:
+
+```bash
+npm run stop
+```
+
+`npm run stop` works on macOS, Linux and Windows.
+
 Examples for every bundled pet:
 
 ```bash

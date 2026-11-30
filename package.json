@@ -45,7 +45,7 @@
     "smoke": "node scripts/smoke.js",
     "pack": "node scripts/package.js",
     "dev": "node scripts/run-app.js",
-    "stop": "pkill -x neutralino-mac_arm64 2>/dev/null || true",
+    "stop": "node scripts/run-app.js --stop",
     "prepublishOnly": "npm test"
   },
   "engines": {
