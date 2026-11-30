@@ -3,6 +3,10 @@
 /**
  * Stats card bridge: the card polls the controller's ipc.json for its pet's
  * snapshot, so it stays live without any window-to-window messaging.
+ *
+ * It also closes itself with `app.killProcess()`: `app.exit()` would shut down
+ * the whole application, which meant closing the card (or removing the pet it
+ * belongs to) quit every pet.
  */
 
 (function () {
@@ -11,8 +15,33 @@
   const DATA_DIR =
     (typeof NL_DATAPATH === 'string' && NL_DATAPATH) || `${NL_PATH}/data`;
   const IPC_FILE = `${DATA_DIR}/ipc.json`;
+  const INBOX_FILE = `${DATA_DIR}/inbox-${WID}.jsonl`;
 
   let missingPolls = 0;
+  let closing = false;
+
+  async function send(event) {
+    try {
+      await Neutralino.filesystem.appendFile(INBOX_FILE, `${JSON.stringify(event)}\n`);
+    } catch {
+      /* the controller is gone */
+    }
+  }
+
+  async function closeWindow() {
+    if (closing) return;
+    closing = true;
+    try {
+      await Neutralino.window.hide();
+    } catch {
+      /* already gone */
+    }
+    try {
+      await Neutralino.app.killProcess();
+    } catch {
+      /* nothing else to do */
+    }
+  }
 
   async function readEntry() {
     try {
@@ -27,10 +56,10 @@
   window.desktopPetsStats = {
     get: async () => {
       const entry = await readEntry();
-      if (!entry) {
+      if (!entry || entry.closing) {
         missingPolls += 1;
         // The pet was removed while the card was open.
-        if (missingPolls > 4) await Neutralino.app.exit(0);
+        if (missingPolls > 3) await closeWindow();
         throw new Error('This pet is no longer running.');
       }
       missingPolls = 0;
@@ -42,9 +71,14 @@
     },
 
     close: async () => {
-      await Neutralino.app.exit(0);
+      await send({ type: 'stats-closed' });
+      await closeWindow();
     },
   };
+
+  window.addEventListener('beforeunload', () => {
+    send({ type: 'stats-closed' }).catch(() => {});
+  });
 
   Neutralino.init();
 })();

@@ -234,12 +234,39 @@
     }
   }
 
+  let pollTimer = null;
+
+  /**
+   * Close this pet's window without touching the rest of the app.
+   *
+   * `app.exit()` shuts down the whole application, so removing one pet used to
+   * take every other pet and the tray with it. Every Neutralino window runs in
+   * its own process, so `app.killProcess()` ends exactly this window.
+   */
+  async function shutdown() {
+    if (state.closing) return;
+    state.closing = true;
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    try {
+      await Neutralino.window.hide();
+    } catch {
+      /* already gone */
+    }
+    try {
+      await Neutralino.app.killProcess();
+    } catch (error) {
+      await debugLog(`could not close window: ${error && error.message}`);
+    }
+  }
+
   async function applyEntry(entry) {
     if (!entry) return;
 
     if (entry.closing && !state.closing) {
-      state.closing = true;
-      await Neutralino.app.exit(0);
+      await shutdown();
       return;
     }
 
@@ -317,7 +344,8 @@
     await send({ type: 'ready' });
     await debugLog('ready sent');
     let beats = 0;
-    setInterval(() => {
+    pollTimer = setInterval(() => {
+      if (state.closing) return;
       poll().catch((error) => debugLog(`poll failed ${error && error.message}`));
       beats += 1;
       if (beats === 5 || beats === 25 || beats === 100) {

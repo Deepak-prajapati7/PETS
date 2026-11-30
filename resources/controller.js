@@ -540,10 +540,12 @@
     items.push({ text: '-' }, { id: 'quit', text: 'Quit' });
 
     try {
+      await dbg('setTray begin', JSON.stringify(items));
       await Neutralino.os.setTray({
         icon: `${APP_PATH}/assets/tray-icon.png`,
         menuItems: items,
       });
+      await dbg('setTray ok');
       trayReady = true;
     } catch (error) {
       console.warn('[desktop-pets] tray unavailable:', error && error.message);
