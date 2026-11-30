@@ -43,6 +43,7 @@
     "sprites": "node scripts/generate-placeholder-sprites.js",
     "test": "node --test",
     "smoke": "node scripts/smoke.js",
+    "pack": "node scripts/package.js",
     "prepublishOnly": "npm test"
   },
   "engines": {

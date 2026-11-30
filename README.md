@@ -383,7 +383,13 @@ npm start -- --pets cat dog
 
 npm test        # engine, persistence and pet-loader unit tests
 npm run smoke   # launches real Electron windows, feeds/plays, captures screenshots
+npm run pack    # compressed release archives in dist/ (add -- --all for every platform)
 ```
+
+`npm run pack` writes `dist/desktop-pets-<platform>.tar.gz` containing just the
+runtime binary, config, `resources/`, `src/`, `pets/` and `assets/`. A single
+platform is about 1 MB compressed (2.8 MB uncompressed); all seven platforms
+together are about 8.3 MB.
 
 The break reminder timings live in the `BREAK` object at the top of
 `src/main.js` (50 minutes of use, repeat every 30 minutes, 5 idle minutes to
