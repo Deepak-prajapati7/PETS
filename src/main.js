@@ -600,6 +600,10 @@ function isCursorOverInteractivePixel(entry, cursor) {
     cursor.y >= spriteTop &&
     cursor.y <= spriteTop + engine.spriteHeight
   ) {
+    // On Windows, transparent pixels inside the sprite frame still swallow
+    // right-clicks because the window is click-through there. Treat the whole
+    // frame as interactive on Windows so the context menu can open.
+    if (process.platform === 'win32') return true;
     const animation = pet.animations[engine.state] || pet.animations.idle;
     const mask = getAlphaMask(entry, animation);
 

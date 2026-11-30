@@ -37,6 +37,11 @@
   ];
   const STATS_SIZE = { width: 288, height: 152 };
   const SAFE_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+  // Neutralino's macOS tray implementation segfaults the process when
+  // os.setTray() is called a second time, so on Darwin the menu is built once
+  // and left alone; elsewhere it is rebuilt whenever the running set changes.
+  const TRAY_CAN_REBUILD = (typeof NL_OS === 'string' ? NL_OS : '') !== 'Darwin';
+  let traySetOnce = false;
 
   await Neutralino.init();
 
@@ -510,6 +515,8 @@
   // -------------------------------------------------------------------------
 
   async function rebuildTray() {
+    if (traySetOnce && !TRAY_CAN_REBUILD) return;
+
     const petIds = await listPetIds();
     const running = new Set(entries.keys());
     const items = [
@@ -540,12 +547,11 @@
     items.push({ text: '-' }, { id: 'quit', text: 'Quit' });
 
     try {
-      await dbg('setTray begin', JSON.stringify(items));
       await Neutralino.os.setTray({
         icon: `${APP_PATH}/assets/tray-icon.png`,
         menuItems: items,
       });
-      await dbg('setTray ok');
+      traySetOnce = true;
       trayReady = true;
     } catch (error) {
       console.warn('[desktop-pets] tray unavailable:', error && error.message);
@@ -693,8 +699,9 @@
 
   await ensureDataDir();
   await dbg('data dir ready');
-  await rebuildTray();
-  await dbg('tray rebuilt');
+  // On macOS this has to be the only setTray() call, so it waits until the
+  // launch pets are known and the menu can include their Remove entries.
+  if (TRAY_CAN_REBUILD) await rebuildTray();
 
   const petIds = await listPetIds();
   await dbg('pets found', JSON.stringify(petIds));
@@ -708,6 +715,7 @@
   if (initial.length === 0) initial = [petIds.includes('cat') ? 'cat' : petIds[0]];
 
   await addPets(initial);
+  if (!traySetOnce) await rebuildTray();
   await publishIpc(true);
   await dbg('pets started', JSON.stringify([...entries.keys()]));
   log(`running: ${[...entries.keys()].join(', ')}`);

@@ -338,6 +338,11 @@ function wireInteractions() {
     event.preventDefault();
     api.action({ type: 'context-menu' });
   });
+  // Fallback for platforms where the pet layer is not the event target.
+  window.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    api.action({ type: 'context-menu' });
+  });
 
   // The ball is a separate draggable object during play.
   ball.addEventListener('pointerdown', (event) => {
