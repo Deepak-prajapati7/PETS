@@ -60,6 +60,12 @@
 
   const entries = new Map();
   const statsWindows = new Map();
+  // Pets that were removed but whose window may not have noticed yet. The
+  // tombstone keeps publishing `closing` long enough for the 40 ms poll in the
+  // pet window to see it; without it the flag lived for a few milliseconds and
+  // the window stayed on the desktop.
+  const closingPets = new Map();
+  const CLOSING_TTL_MS = 15000;
   const smokeErrors = [];
   let trayReady = false;
   let hidden = false;
@@ -221,6 +227,14 @@
   async function publishIpc(force = false) {
     const pets = {};
     for (const entry of entries.values()) pets[entry.name] = ipcEntry(entry);
+    const now = Date.now();
+    for (const [name, expiresAt] of closingPets) {
+      if (expiresAt <= now) {
+        closingPets.delete(name);
+        continue;
+      }
+      pets[name] = { closing: true, visible: false, seq: -1, name };
+    }
     const document = { pets, beat };
     const text = JSON.stringify(document);
     if (!force && text === lastIpcJson) return;
@@ -239,6 +253,7 @@
     for (const rawName of names) {
       const name = String(rawName || '').trim();
       if (!name || entries.has(name)) continue;
+      closingPets.delete(name);
 
       let pet;
       try {
@@ -339,9 +354,17 @@
   async function removePet(name) {
     const entry = entries.get(name);
     if (!entry) return;
+
+    // A hidden window has its timers suspended, so it would never see the
+    // request. Show the pets for a moment so the window can act on it.
+    if (hidden) await togglePets();
+
+    closingPets.set(name, Date.now() + CLOSING_TTL_MS);
     entry.closing = true;
     await publishIpc(true);
+
     entries.delete(name);
+    statsWindows.delete(name);
     await saveAllPets();
     await rememberRunning();
     await rebuildTray();
@@ -458,6 +481,9 @@
       case 'stats':
         await showStats(entry);
         break;
+      case 'stats-closed':
+        statsWindows.delete(name);
+        break;
       case 'remove':
         await removePet(name);
         break;
@@ -504,6 +530,13 @@
       }
     }
 
+    if (entries.size > 0) {
+      items.push({ text: '-' });
+      for (const entry of entries.values()) {
+        items.push({ id: `remove:${entry.name}`, text: `Remove ${entry.pet.name}` });
+      }
+    }
+
     items.push({ text: '-' }, { id: 'quit', text: 'Quit' });
 
     try {
@@ -541,6 +574,24 @@
         await publishIpc(true);
         await rebuildTray();
       }
+      return;
+    }
+    if (id.startsWith('remove:')) {
+      const name = id.slice(7);
+      const entry = entries.get(name);
+      if (!entry) return;
+      let choice = 'YES';
+      try {
+        choice = await Neutralino.os.showMessageBox(
+          `Remove ${entry.pet.name}?`,
+          'Remove it from the desktop? Its hunger and happiness are saved, so you can add it back from the tray.',
+          'YES_NO',
+          'QUESTION'
+        );
+      } catch {
+        /* no dialog is fine, just remove it */
+      }
+      if (choice === 'YES') await removePet(name);
     }
   });
 
