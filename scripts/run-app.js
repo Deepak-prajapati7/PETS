@@ -102,7 +102,8 @@ function stop(code) {
   if (stopping) return;
   stopping = true;
   killTree(child.pid);
-  process.exit(code == null ? 0 : code);
+  // Give SIGTERM/SIGKILL time to land before exiting the wrapper.
+  setTimeout(() => process.exit(code == null ? 0 : code), 2000);
 }
 
 process.on('SIGINT', () => stop(130));
