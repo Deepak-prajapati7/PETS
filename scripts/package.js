@@ -19,6 +19,7 @@ const DIST = path.join(ROOT, 'dist');
 
 const SHARED = [
   'neutralino.config.json',
+  'package.json',
   'bin/cli.js',
   'resources',
   'src',

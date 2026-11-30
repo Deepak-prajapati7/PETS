@@ -4,14 +4,14 @@
 /**
  * desktop-pets command line interface.
  *
- * `run` validates the pets, then launches Electron detached so the terminal is
- * immediately usable again. Everything else (list/stats/reset) is plain Node
- * and reads the same JSON state file the app uses.
+ * `run` validates the pets, then launches the Neutralino app detached so the
+ * terminal is immediately usable again. Everything else (list/stats/reset) is
+ * plain Node and reads the same JSON state file the app uses.
  */
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 
 const pkg = require('../package.json');
 const store = require('../src/store');
@@ -49,50 +49,77 @@ function fail(message, withHelp = false) {
   process.exitCode = 1;
 }
 
-function resolveElectronBinary() {
-  let binary;
-  try {
-    binary = require('electron');
-  } catch (error) {
-    throw new Error(`Electron is not installed: ${error.message}`);
+// The packaged app ships the Neutralino runtime next to this file, so `run`
+// launches that binary instead of an Electron install.
+function runtimeName() {
+  switch (process.platform) {
+    case 'darwin':
+      return process.arch === 'arm64' ? 'neutralino-mac_arm64' : 'neutralino-mac_x64';
+    case 'win32':
+      return 'neutralino-win_x64.exe';
+    default:
+      return process.arch === 'arm64' ? 'neutralino-linux_arm64' : 'neutralino-linux_x64';
   }
+}
 
-  if (typeof binary !== 'string' || !fs.existsSync(binary)) {
-    throw new Error('Electron binary not found. Reinstall desktop-pets.');
+function resolveRuntime() {
+  const name = runtimeName();
+  const binary = path.join(__dirname, name);
+  if (!fs.existsSync(binary)) {
+    throw new Error(
+      `the bundled runtime ${name} is missing. Re-download desktop-pets for this platform.`
+    );
   }
-  return binary;
+  return { binary, name };
+}
+
+// Neutralino has no single-instance guard of its own: a second `run` would add
+// a second controller (and a second tray), so check for the runtime first.
+function appIsRunning(name) {
+  try {
+    if (process.platform === 'win32') {
+      const out = spawnSync('tasklist', ['/FI', `IMAGENAME eq ${name}`, '/NH'], {
+        encoding: 'utf8',
+      });
+      return String(out.stdout || '').toLowerCase().includes(name.toLowerCase());
+    }
+    return spawnSync('pgrep', ['-x', name]).status === 0;
+  } catch {
+    return false;
+  }
 }
 
 function launch(names, petsById) {
-  let electronBinary;
+  let runtime;
   try {
-    electronBinary = resolveElectronBinary();
+    runtime = resolveRuntime();
   } catch (error) {
     fail(error.message);
     return;
   }
 
-  const appRoot = path.resolve(__dirname, '..');
-  const env = { ...process.env };
-  // If the CLI itself was run from an Electron-provided shell, this variable
-  // would make the new process behave like Node instead of an app.
-  delete env.ELECTRON_RUN_AS_NODE;
+  if (appIsRunning(runtime.name)) {
+    console.log('desktop-pets is already running. Use the tray icon to add or remove pets.');
+    return;
+  }
 
+  const appRoot = path.resolve(__dirname, '..');
   let child;
   try {
-    child = spawn(electronBinary, [appRoot, '--pets', ...names], {
-      detached: true,
+    child = spawn(runtime.binary, ['--load-dir-res', `--path=${appRoot}`], {
+      cwd: appRoot,
+      detached: process.platform !== 'win32',
       stdio: 'ignore',
       windowsHide: true,
-      env,
+      env: { ...process.env, DESKTOP_PETS_LAUNCH: names.join(',') },
     });
   } catch (error) {
-    fail(`could not launch Electron: ${error.message}`);
+    fail(`could not launch desktop-pets: ${error.message}`);
     return;
   }
 
   child.on('error', (error) => {
-    console.error(`desktop-pets: Electron failed to start: ${error.message}`);
+    console.error(`desktop-pets: the app failed to start: ${error.message}`);
   });
   child.unref();
 

@@ -710,8 +710,24 @@
     return;
   }
 
+  // `desktop-pets run <pet...>` passes its selection through this variable; a
+  // plain launch reopens whatever was running last time.
+  const requested = [
+    ...new Set(
+      String((await Neutralino.os.getEnv('DESKTOP_PETS_LAUNCH')) || '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter((id) => petIds.includes(id))
+    ),
+  ];
+
   const previous = await readJsonFile(RUNNING_FILE);
-  let initial = Array.isArray(previous && previous.pets) ? previous.pets.filter((id) => petIds.includes(id)) : [];
+  let initial =
+    requested.length > 0
+      ? requested
+      : Array.isArray(previous && previous.pets)
+        ? previous.pets.filter((id) => petIds.includes(id))
+        : [];
   if (initial.length === 0) initial = [petIds.includes('cat') ? 'cat' : petIds[0]];
 
   await addPets(initial);
