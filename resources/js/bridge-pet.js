@@ -371,6 +371,7 @@
     action: async (payload) => {
       if (!payload || typeof payload.type !== 'string') return { ok: false };
       if (payload.type === 'context-menu') {
+        await debugLog('context-menu requested');
         await openMenu();
         return { ok: true };
       }

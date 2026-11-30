@@ -46,19 +46,16 @@ desktop-pets run cat
 
 ## Requirements
 
-- Node.js 18 or newer. The CLI and app code target Node 18; Electron's own
-  installer package may prefer a newer Node, so Node 22+ is recommended if the
-  first-run Electron download gives you trouble.
+- Node.js 18 or newer.
 - A desktop session with a compositor/window manager.
-- About 250 MB of disk space for Electron and the app. Electron ships its
-  whole Chromium build, so the runtime is nearly all of that; `npm install`
-  automatically deletes the UI languages other than English, Chrome's unused
-  starter app and Electron's installer-only packages (about 35 MB on macOS and
-  more on Windows). Set `DESKTOP_PETS_FULL_ELECTRON=1` before installing to keep
-  the full runtime, or run `npm run trim` by hand afterwards.
 
-The first `run` downloads the Electron runtime (roughly 100-120 MB) and may take
-a minute. Later launches start immediately.
+The packaged desktop app runs on the **Neutralino** runtime (a ~3 MB native
+binary). There is no Chromium/Electron download and no 250 MB install: the
+macOS archive is ~1 MB compressed. The legacy Electron build is still available
+for development via `npm run smoke`.
+
+`npm start` and `npm run dev` launch the Neutralino app from a source checkout;
+press Ctrl+C (or run `npm run stop`) to terminate it.
 
 ## Install and run
 

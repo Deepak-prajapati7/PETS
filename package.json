@@ -37,7 +37,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "start": "electron .",
+    "start": "npm run dev",
     "postinstall": "node scripts/trim-electron.js",
     "trim": "node scripts/trim-electron.js",
     "sprites": "node scripts/generate-placeholder-sprites.js",
