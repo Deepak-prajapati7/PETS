@@ -16,23 +16,38 @@ const os = require('node:os');
 const path = require('node:path');
 const { createStats, applyOfflineDecay, clamp, round1 } = require('./pet-engine');
 
-const APP_NAME = 'desktop-pets';
+// The Neutralino runtime stores app data under the applicationId from
+// neutralino.config.json, so the CLI has to use the exact same folder to see
+// the stats the running app writes.
+const APP_NAME = 'io.github.desktoppets.app';
+// The retired Electron build used `desktop-pets`; its state is migrated once.
+const LEGACY_APP_NAME = 'desktop-pets';
 const STATE_VERSION = 1;
+const MAX_CORRUPT_BACKUPS = 3;
 
 let configuredDir = null;
 
-/** The same directory Electron's app.getPath('userData') returns. */
-function defaultDataDir(platform = process.platform, env = process.env, home = os.homedir()) {
+function platformDir(name, platform, env, home) {
   if (env.DESKTOP_PETS_DATA_DIR) return path.resolve(env.DESKTOP_PETS_DATA_DIR);
 
   switch (platform) {
     case 'darwin':
-      return path.join(home, 'Library', 'Application Support', APP_NAME);
+      return path.join(home, 'Library', 'Application Support', name);
     case 'win32':
-      return path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), APP_NAME);
+      return path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), name);
     default:
-      return path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), APP_NAME);
+      return path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), name);
   }
+}
+
+/** Per-platform application data folder shared with the app. */
+function defaultDataDir(platform = process.platform, env = process.env, home = os.homedir()) {
+  return platformDir(APP_NAME, platform, env, home);
+}
+
+/** Where the Electron development build kept its state. */
+function legacyDataDir(platform = process.platform, env = process.env, home = os.homedir()) {
+  return platformDir(LEGACY_APP_NAME, platform, env, home);
 }
 
 /**
@@ -66,9 +81,29 @@ function normalizeEntry(raw) {
   };
 }
 
+/**
+ * Schema migrations run in order until the document reaches STATE_VERSION.
+ * Add a step here (for example `1: migrateV1ToV2`) instead of changing the
+ * shape of `normalizeEntry`; existing user state must keep loading.
+ */
+const MIGRATIONS = {};
+
+function migrate(raw) {
+  let state = raw;
+  let version = Number.isInteger(state.version) ? state.version : 1;
+  while (version < STATE_VERSION) {
+    const step = MIGRATIONS[version];
+    if (typeof step !== 'function') break;
+    state = step(state);
+    version = Number.isInteger(state.version) ? state.version : version + 1;
+  }
+  return state;
+}
+
 function normalizeState(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return emptyState();
   const pets = {};
+  raw = migrate(raw);
   if (raw.pets && typeof raw.pets === 'object' && !Array.isArray(raw.pets)) {
     for (const [name, entry] of Object.entries(raw.pets)) {
       if (typeof name !== 'string' || !name) continue;
@@ -83,13 +118,65 @@ function normalizeState(raw) {
  * Read the state file. A missing file is normal. A corrupt file is moved aside
  * so the next save can start clean without destroying whatever was there.
  */
+/**
+ * Keep the newest few corrupt backups. A state file that keeps failing (for
+ * example a read-only folder) must not fill the disk with copies.
+ */
+function pruneCorruptBackups(file, keep = MAX_CORRUPT_BACKUPS) {
+  const directory = path.dirname(file);
+  const prefix = `${path.basename(file)}.corrupt-`;
+  let names;
+  try {
+    names = fs.readdirSync(directory).filter((name) => name.startsWith(prefix)).sort();
+  } catch {
+    return;
+  }
+  for (const name of names.slice(0, Math.max(0, names.length - keep))) {
+    try {
+      fs.rmSync(path.join(directory, name), { force: true });
+    } catch {
+      /* a leftover backup is harmless */
+    }
+  }
+}
+
+/**
+ * Copy the state file written by the retired Electron build into the folder the
+ * Neutralino app uses. Only runs once, and only when no state exists yet.
+ */
+function migrateLegacyState(file) {
+  if (configuredDir) return false;
+  const legacy = path.join(legacyDataDir(), 'state.json');
+  if (path.resolve(legacy) === path.resolve(file)) return false;
+
+  let text;
+  try {
+    text = fs.readFileSync(legacy, 'utf8');
+  } catch {
+    return false;
+  }
+
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text, 'utf8');
+    console.warn(`[desktop-pets] moved saved stats from ${legacy}`);
+    return true;
+  } catch (error) {
+    console.warn(`[desktop-pets] could not move saved stats from ${legacy}: ${error.message}`);
+    return false;
+  }
+}
+
 function loadState() {
   const file = getStateFile();
   let text;
   try {
     text = fs.readFileSync(file, 'utf8');
   } catch (error) {
-    if (error.code === 'ENOENT') return emptyState();
+    if (error.code === 'ENOENT') {
+      if (migrateLegacyState(file)) return loadState();
+      return emptyState();
+    }
     console.warn(`[desktop-pets] could not read ${file}: ${error.message}`);
     return emptyState();
   }
@@ -97,6 +184,7 @@ function loadState() {
   try {
     return normalizeState(JSON.parse(text));
   } catch (error) {
+    pruneCorruptBackups(file, MAX_CORRUPT_BACKUPS - 1);
     const backup = `${file}.corrupt-${Date.now()}`;
     try {
       fs.renameSync(file, backup);
@@ -114,17 +202,27 @@ function writeState(state) {
   const temp = `${file}.${process.pid}.tmp`;
 
   fs.mkdirSync(directory, { recursive: true });
-  fs.writeFileSync(temp, `${JSON.stringify(state, null, 2)}\n`, 'utf8');
 
   try {
-    fs.renameSync(temp, file);
-  } catch (error) {
-    // Windows can refuse to replace a file that another process has open.
-    if (error.code === 'EPERM' || error.code === 'EEXIST') {
-      fs.rmSync(file, { force: true });
+    fs.writeFileSync(temp, `${JSON.stringify(state, null, 2)}\n`, 'utf8');
+
+    try {
       fs.renameSync(temp, file);
-    } else {
-      throw error;
+    } catch (error) {
+      // Windows can refuse to replace a file that another process has open.
+      if (error.code === 'EPERM' || error.code === 'EEXIST' || error.code === 'EBUSY') {
+        fs.rmSync(file, { force: true });
+        fs.renameSync(temp, file);
+      } else {
+        throw error;
+      }
+    }
+  } finally {
+    // A failed write must not leave temp files behind.
+    try {
+      fs.rmSync(temp, { force: true });
+    } catch {
+      /* already renamed or gone */
     }
   }
 }
@@ -203,11 +301,14 @@ function listPetStates() {
 
 module.exports = {
   APP_NAME,
+  LEGACY_APP_NAME,
   STATE_VERSION,
+  MAX_CORRUPT_BACKUPS,
   configure,
   getDataDir,
   getStateFile,
   defaultDataDir,
+  legacyDataDir,
   loadState,
   saveState,
   getPetState,
