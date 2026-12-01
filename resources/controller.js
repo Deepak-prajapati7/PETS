@@ -769,6 +769,24 @@
       }
       if (event && event.type === 'show-pets' && hidden) {
         await togglePets();
+        continue;
+      }
+      if (event && event.type === 'add-pets' && Array.isArray(event.pets) && event.pets.length <= 32) {
+        const names = [...new Set(event.pets.filter((name) => isSafeId(name)))];
+        if (names.length > 0 && (await addPets(names)) > 0) {
+          hidden = false;
+          await publishIpc(true);
+          await rebuildTray();
+        }
+        continue;
+      }
+      if (event && event.type === 'remove-pets' && Array.isArray(event.pets) && event.pets.length <= 32) {
+        const names = [...new Set(event.pets.filter((name) => isSafeId(name)))];
+        for (const name of names) await removePet(name);
+        continue;
+      }
+      if (event && event.type === 'remove-all') {
+        for (const name of [...entries.keys()]) await removePet(name);
       }
     }
   }
