@@ -18,6 +18,17 @@ const DEFAULT_FOOD = 'meat';
 const SAFE_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const SAFE_FILE = /^[a-z0-9][a-z0-9._-]*\.png$/i;
 
+// Limits keep a broken or hostile pack from eating memory. They are far above
+// anything a hand-drawn pixel pet needs (a bundled sheet is a few KB).
+const LIMITS = Object.freeze({
+  metadataLength: 200,
+  descriptionLength: 1000,
+  configBytes: 256 * 1024,
+  sheetBytes: 8 * 1024 * 1024,
+  packBytes: 32 * 1024 * 1024,
+  sheetPixels: 16 * 1024 * 1024,
+});
+
 function petsDirectory() {
   return process.env.DESKTOP_PETS_PETS_DIR
     ? path.resolve(process.env.DESKTOP_PETS_PETS_DIR)
@@ -67,11 +78,25 @@ function asPositiveNumber(value, field) {
   return number;
 }
 
-function asRequiredString(value, field) {
+function asRequiredString(value, field, maxLength = LIMITS.metadataLength) {
   if (typeof value !== 'string' || value.trim() === '') {
     throw new Error(`"${field}" must be a non-empty string`);
   }
-  return value.trim();
+  const text = value.trim();
+  if (text.length > maxLength) {
+    throw new Error(`"${field}" must be ${maxLength} characters or fewer`);
+  }
+  return text;
+}
+
+function asOptionalString(value, field, maxLength) {
+  if (value === undefined || value === null) return '';
+  if (typeof value !== 'string') throw new Error(`"${field}" must be a string`);
+  const text = value.trim();
+  if (text.length > maxLength) {
+    throw new Error(`"${field}" must be ${maxLength} characters or fewer`);
+  }
+  return text;
 }
 
 /**
@@ -119,6 +144,7 @@ function validatePet(raw, options = {}) {
   }
 
   const animations = {};
+  let totalBytes = 0;
   for (const state of REQUIRED_ANIMATIONS) {
     const definition = raw.animations[state];
     if (!definition || typeof definition !== 'object') {
@@ -148,6 +174,18 @@ function validatePet(raw, options = {}) {
       if (!stat.isFile() || stat.size === 0) {
         throw new Error(`animations.${state}.file is empty: ${file}`);
       }
+      if (stat.size > LIMITS.sheetBytes) {
+        throw new Error(
+          `animations.${state}.file is ${Math.round(stat.size / 1024)} KB, ` +
+            `over the ${Math.round(LIMITS.sheetBytes / 1024 / 1024)} MB limit`
+        );
+      }
+      totalBytes += stat.size;
+      if (totalBytes > LIMITS.packBytes) {
+        throw new Error(
+          `this pet pack is over ${Math.round(LIMITS.packBytes / 1024 / 1024)} MB of sprite sheets`
+        );
+      }
 
       const size = readPngSize(filePath);
       const expectedWidth = frameWidth * frames;
@@ -155,6 +193,12 @@ function validatePet(raw, options = {}) {
         throw new Error(
           `animations.${state}.file is ${size.width}x${size.height}, expected ${expectedWidth}x${frameHeight} ` +
             `(${frames} frames of ${frameWidth}x${frameHeight})`
+        );
+      }
+      if (size.width * size.height > LIMITS.sheetPixels) {
+        throw new Error(
+          `animations.${state}.file is ${size.width}x${size.height}, over the ` +
+            `${LIMITS.sheetPixels / 1024 / 1024} megapixel limit`
         );
       }
     }
@@ -165,9 +209,9 @@ function validatePet(raw, options = {}) {
   return {
     id,
     name,
-    description: typeof raw.description === 'string' ? raw.description : '',
-    author: typeof raw.author === 'string' ? raw.author : '',
-    version: typeof raw.version === 'string' ? raw.version : '',
+    description: asOptionalString(raw.description, 'description', LIMITS.descriptionLength),
+    author: asOptionalString(raw.author, 'author', LIMITS.metadataLength),
+    version: asOptionalString(raw.version, 'version', LIMITS.metadataLength),
     frameWidth,
     frameHeight,
     scale,
@@ -189,6 +233,10 @@ function loadPet(id, options = {}) {
 
   let raw;
   try {
+    const stat = fs.statSync(configFile);
+    if (stat.size > LIMITS.configBytes) {
+      throw new Error(`pet.json is ${Math.round(stat.size / 1024)} KB, too large to be a pet pack`);
+    }
     raw = JSON.parse(fs.readFileSync(configFile, 'utf8'));
   } catch (error) {
     if (error.code === 'ENOENT') {
@@ -235,6 +283,7 @@ function getWindowSize(pet) {
 
 module.exports = {
   DEFAULT_PETS_DIR,
+  LIMITS,
   FOOD_TYPES,
   DEFAULT_FOOD,
   REQUIRED_ANIMATIONS,

@@ -144,10 +144,9 @@ function pruneCorruptBackups(file, keep = MAX_CORRUPT_BACKUPS) {
  * Copy the state file written by the retired Electron build into the folder the
  * Neutralino app uses. Only runs once, and only when no state exists yet.
  */
-function migrateLegacyState(file) {
-  if (configuredDir) return false;
-  const legacy = path.join(legacyDataDir(), 'state.json');
+function migrateLegacyState(file, legacy = path.join(legacyDataDir(), 'state.json')) {
   if (path.resolve(legacy) === path.resolve(file)) return false;
+  if (fs.existsSync(file)) return false;
 
   let text;
   try {
@@ -174,7 +173,9 @@ function loadState() {
     text = fs.readFileSync(file, 'utf8');
   } catch (error) {
     if (error.code === 'ENOENT') {
-      if (migrateLegacyState(file)) return loadState();
+      // Only the default folder inherits the retired Electron state; an
+      // explicitly configured folder (tests, DESKTOP_PETS_DATA_DIR) stays dry.
+      if (!configuredDir && migrateLegacyState(file)) return loadState();
       return emptyState();
     }
     console.warn(`[desktop-pets] could not read ${file}: ${error.message}`);
@@ -185,7 +186,10 @@ function loadState() {
     return normalizeState(JSON.parse(text));
   } catch (error) {
     pruneCorruptBackups(file, MAX_CORRUPT_BACKUPS - 1);
-    const backup = `${file}.corrupt-${Date.now()}`;
+    // A counter keeps two failures in the same millisecond from overwriting
+    // each other, which would silently lose the earlier copy.
+    let backup = `${file}.corrupt-${Date.now()}`;
+    for (let n = 2; fs.existsSync(backup); n += 1) backup = `${file}.corrupt-${Date.now()}-${n}`;
     try {
       fs.renameSync(file, backup);
       console.warn(`[desktop-pets] state file was invalid; moved it to ${backup}`);
@@ -309,6 +313,7 @@ module.exports = {
   getStateFile,
   defaultDataDir,
   legacyDataDir,
+  migrateLegacyState,
   loadState,
   saveState,
   getPetState,

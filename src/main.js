@@ -1054,6 +1054,29 @@ function entryForSender(sender) {
   return null;
 }
 
+// Every action a pet window may request. Anything else is refused, so a broken
+// or compromised renderer cannot reach an unexpected branch.
+const PET_ACTIONS = new Set([
+  'feed',
+  'run',
+  'jump',
+  'play',
+  'toggle-sleep',
+  'pet',
+  'drag-start',
+  'drag-end',
+  'ball-grab',
+  'ball-release',
+  'context-menu',
+]);
+
+// Coordinates outside this are not a place on any display.
+const MAX_COORDINATE = 100000;
+
+function isCoordinate(value) {
+  return Number.isFinite(value) && Math.abs(value) <= MAX_COORDINATE;
+}
+
 function setupIpc() {
   ipcMain.handle('pet:init', (event) => {
     const entry = entryForSender(event.sender);
@@ -1079,10 +1102,15 @@ function setupIpc() {
 
   ipcMain.handle('pet:action', (event, payload) => {
     const entry = entryForSender(event.sender);
-    if (!entry || !payload || typeof payload.type !== 'string') return { ok: false };
+    if (!entry || !payload || typeof payload !== 'object') return { ok: false };
+
+    const type = payload.type;
+    if (typeof type !== 'string' || !PET_ACTIONS.has(type)) {
+      return { ok: false, error: 'unknown action' };
+    }
 
     const now = Date.now();
-    switch (payload.type) {
+    switch (type) {
       case 'feed': {
         const ok = entry.engine.feed(now);
         if (ok) saveAllPets();
@@ -1121,10 +1149,10 @@ function setupIpc() {
 
   ipcMain.on('pet:ball-move', (event, payload) => {
     const entry = entryForSender(event.sender);
-    if (!entry || !payload) return;
+    if (!entry || !payload || typeof payload !== 'object') return;
     const x = Number(payload.x);
     const y = Number(payload.y);
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (!isCoordinate(x) || !isCoordinate(y)) return;
     entry.engine.moveBall(x, y);
   });
 
