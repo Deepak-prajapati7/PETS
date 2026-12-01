@@ -353,6 +353,8 @@
         // Hidden windows inherit the controller's hidden mode and have their
         // timers suspended, so pet windows must ask to be shown.
         hidden: false,
+        // Keep the app on the same data folder the controller uses.
+        processArgs: `--desktop-pets-data-dir=${DATA_DIR}`,
       });
       log(`${entry.pet.name} window created`);
       await dbg('window created for', entry.name);
@@ -653,6 +655,7 @@
         minimizable: false,
         exitProcessOnClose: true,
         hidden: false,
+        processArgs: `--desktop-pets-data-dir=${DATA_DIR}`,
       });
       statsWindows.set(entry.name, true);
     } catch (error) {

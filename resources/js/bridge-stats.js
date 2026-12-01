@@ -12,8 +12,17 @@
 (function () {
   const params = new URLSearchParams(location.search);
   const WID = params.get('wid') || 'pet';
+  function dataDirFromArgs(args) {
+    for (const arg of Array.isArray(args) ? args : []) {
+      const match = /^--desktop-pets-data-dir=(.+)$/.exec(arg);
+      if (match) return match[1];
+    }
+    return '';
+  }
   const DATA_DIR =
-    (typeof NL_DATAPATH === 'string' && NL_DATAPATH) || `${NL_PATH}/data`;
+    dataDirFromArgs(window.NL_ARGS) ||
+    (typeof NL_DATAPATH === 'string' && NL_DATAPATH) ||
+    `${NL_PATH}/data`;
   const IPC_FILE = `${DATA_DIR}/ipc.json`;
   const INBOX_FILE = `${DATA_DIR}/inbox-${WID}.jsonl`;
 
