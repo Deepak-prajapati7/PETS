@@ -67,7 +67,9 @@ function resolveRuntime() {
   const binary = path.join(__dirname, name);
   if (!fs.existsSync(binary)) {
     throw new Error(
-      `the bundled runtime ${name} is missing. Re-download desktop-pets for this platform.`
+      `the bundled runtime ${name} is missing.\n` +
+        `The npm package does not ship platform binaries. Use an extracted release\n` +
+        `archive from the releases page, or in a checkout run \`npm run runtime\` once.`
     );
   }
   return { binary, name };
