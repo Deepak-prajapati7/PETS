@@ -300,6 +300,24 @@ test('the snack stays visible and shrinks while the pet chews it', () => {
   assert.equal(done.state, STATES.HAPPY);
 });
 
+test('after eating, the pet walks back to center instead of sliding in idle', () => {
+  const { engine, now, advance } = setup({ random: 0 });
+  engine.feed(now());
+
+  let snapshot = engine.getSnapshot(now());
+  for (let i = 0; i < 60 && snapshot.state !== STATES.HAPPY; i += 1) snapshot = advance(100);
+  assert.equal(snapshot.state, STATES.HAPPY);
+  assert.ok(snapshot.innerX < engine.centeredInnerX());
+
+  // Once the happy reaction finishes, returning to center uses a walk animation.
+  const returning = advance(TUNING.happyReactionMs + 100, 100);
+  assert.equal(returning.state, STATES.WALK_RIGHT);
+
+  const settled = advance(2000, 100);
+  assert.equal(settled.innerX, engine.centeredInnerX());
+  assert.equal(settled.state, STATES.IDLE);
+});
+
 test('feeding is ignored while already eating', () => {
   const { engine, now } = setup();
   engine.setState(STATES.EAT, now(), 1000);

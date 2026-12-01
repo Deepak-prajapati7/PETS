@@ -688,8 +688,8 @@ function drawStanding(style, options = {}) {
   const heights = lifts.map((lift) => 7 - lift);
 
   // Far legs live behind the body.
+  drawLeg(frame, style, cx - 9 + step, legTop, heights[0], true);
   if (!options.frontUp) {
-    drawLeg(frame, style, cx - 9 + step, legTop, heights[0], true);
     drawLeg(frame, style, cx + 8 - step, legTop, heights[1], true);
   } else {
     drawRaisedPaw(frame, style, cx + 8, 34 + jump, true);
@@ -732,8 +732,8 @@ function drawStanding(style, options = {}) {
   }
 
   // Near legs.
+  drawLeg(frame, style, cx - 4 - step, legTop, heights[2], false);
   if (!options.frontUp) {
-    drawLeg(frame, style, cx - 4 - step, legTop, heights[2], false);
     drawLeg(frame, style, cx + 3 + step, legTop, heights[3], false);
   } else {
     drawRaisedPaw(frame, style, cx + 4, 32 + jump, false);

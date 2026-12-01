@@ -35,7 +35,7 @@ const TUNING = Object.freeze({
   runMinMs: 1800,
   runMaxMs: 4200,
   jumpVelocity: 620, // upward pixels per second for a hop
-  feedWalkSpeed: 110, // stage pixels per second while walking to food
+  feedWalkSpeed: 78, // stage pixels per second while walking to food
   playChaseSpeed: 165,
   sleepMinMs: 18000,
   sleepMaxMs: 36000,
@@ -368,6 +368,19 @@ class PetEngine {
           this.updateFood(now, dt);
           return;
         }
+        if (!this.running && Math.abs(this.innerX - this.centeredInnerX()) > 0.5) {
+          const center = this.centeredInnerX();
+          const diff = center - this.innerX;
+          this.facing = diff > 0 ? 1 : -1;
+          this.moveInner(center, TUNING.feedWalkSpeed * (dt / 1000));
+          const walkState = this.facing > 0 ? STATES.WALK_RIGHT : STATES.WALK_LEFT;
+          if (this.state !== walkState) this.flip(this.facing, now);
+          if (Math.abs(center - this.innerX) <= 0.5) {
+            this.innerX = center;
+            this.startIdle(now);
+          }
+          return;
+        }
         this.updateWalk(now, dt);
         return;
 
@@ -397,7 +410,20 @@ class PetEngine {
       this.setBubble("I'm hungry...", now, 4000);
     }
 
-    this.moveInner(this.centeredInnerX(), 60 * (dt / 1000));
+    // Walk back to the centered stage position with a real walk animation
+    // instead of sliding across the window in the sitting idle pose.
+    const center = this.centeredInnerX();
+    const diff = center - this.innerX;
+    if (Math.abs(diff) > 0.5) {
+      this.facing = diff > 0 ? 1 : -1;
+      this.moveInner(center, TUNING.feedWalkSpeed * (dt / 1000));
+      const walkState = this.facing > 0 ? STATES.WALK_RIGHT : STATES.WALK_LEFT;
+      if (this.state !== walkState) {
+        this.setState(walkState, now, Math.max(400, (Math.abs(diff) / TUNING.feedWalkSpeed) * 1000));
+      }
+      return;
+    }
+    this.innerX = center;
   }
 
   updateWalk(now, dt) {
@@ -680,12 +706,18 @@ class PetEngine {
     this.facing = foodCenter < this.windowSize.width / 2 ? -1 : 1;
     this.targetInnerX = this.foodInnerX(foodCenter);
 
-    const walkState = this.facing > 0 ? STATES.WALK_RIGHT : STATES.WALK_LEFT;
-    if (this.state !== walkState) {
-      this.setState(walkState, now, TUNING.walkMaxMs);
+    const delta = this.targetInnerX - this.innerX;
+    if (Math.abs(delta) > 0.5) {
+      const moveDir = delta > 0 ? 1 : -1;
+      const walkState = moveDir > 0 ? STATES.WALK_RIGHT : STATES.WALK_LEFT;
+      if (this.state !== walkState) {
+        this.setState(walkState, now, TUNING.walkMaxMs);
+      }
+      this.moveInner(this.targetInnerX, TUNING.feedWalkSpeed * seconds);
+    } else if (this.state !== STATES.IDLE) {
+      this.innerX = this.targetInnerX;
+      this.setState(STATES.IDLE, now);
     }
-
-    this.moveInner(this.targetInnerX, TUNING.feedWalkSpeed * seconds);
 
     if (food.landed && Math.abs(this.innerX - this.targetInnerX) <= 0.5) {
       this.beginEat(now);

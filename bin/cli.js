@@ -26,6 +26,8 @@ Animated pixel pets that live on your desktop.
 
 Usage:
   desktop-pets run <pet...>   Launch one or more pets
+  desktop-pets remove <pet...> Remove pets from the desktop
+  desktop-pets remove --all   Remove every pet and keep the tray app open
   desktop-pets stop           Stop all running pets cleanly
   desktop-pets setup          Download and verify the desktop runtime for this OS
   desktop-pets list           List installed pet packs
@@ -38,6 +40,9 @@ Usage:
 Examples:
   desktop-pets run cat
   desktop-pets run cat dog
+  desktop-pets remove cat
+  desktop-pets remove --all
+  desktop-pets stop
   npx desktop-pets run cat
 
 Install with: npm install -g desktop-pets
@@ -173,7 +178,17 @@ async function launch(names, petsById) {
   }
 
   if (appIsRunning(runtime.name)) {
-    console.log('desktop-pets is already running. Use the tray icon to add or remove pets.');
+    try {
+      fs.appendFileSync(
+        path.join(store.getDataDir(), 'control.jsonl'),
+        `${JSON.stringify({ type: 'add-pets', pets: names })}\n`,
+        'utf8'
+      );
+    } catch (error) {
+      fail(`could not send the add request to desktop-pets: ${error.message}`);
+      return;
+    }
+    console.log(`Adding ${labels} to the desktop.`);
     return;
   }
 
@@ -234,6 +249,48 @@ async function commandRun(args) {
   }
 
   await launch(names, petsById);
+}
+
+async function commandRemove(args) {
+  const removeAll = args.includes('--all');
+  const names = [...new Set(args.filter((arg) => !arg.startsWith('-')))];
+  if ((!removeAll && names.length === 0) || (removeAll && names.length > 0)) {
+    fail('use "remove <pet...>" or "remove --all"', true);
+    return;
+  }
+
+  const { pets } = listPets();
+  const petsById = new Map(pets.map((pet) => [pet.id, pet]));
+  const unknown = names.filter((name) => !petsById.has(name));
+  if (unknown.length > 0) {
+    fail(`unknown pet${unknown.length > 1 ? 's' : ''}: ${unknown.join(', ')}`);
+    return;
+  }
+
+  if (process.env.DESKTOP_PETS_NO_LAUNCH === '1') {
+    const labels = removeAll ? 'all pets' : names.map((name) => petsById.get(name).name).join(', ');
+    console.log(`Would remove ${labels}.`);
+    return;
+  }
+
+  if (!appIsRunning(runtimeName())) {
+    console.log('Desktop Pets is not running.');
+    return;
+  }
+
+  const request = removeAll
+    ? { type: 'remove-all' }
+    : { type: 'remove-pets', pets: names };
+  try {
+    fs.appendFileSync(path.join(store.getDataDir(), 'control.jsonl'), `${JSON.stringify(request)}\n`, 'utf8');
+  } catch (error) {
+    fail(`could not send the remove request to desktop-pets: ${error.message}`);
+    return;
+  }
+
+  const labels = removeAll ? 'all pets' : names.map((name) => petsById.get(name).name).join(', ');
+  console.log(`Removing ${labels} from the desktop.`);
+  if (removeAll) console.log('The tray app will stay open. Use "desktop-pets stop" to quit it.');
 }
 
 async function commandSetup(args) {
@@ -533,6 +590,9 @@ async function main() {
   switch (command) {
     case 'run':
       await commandRun(args.slice(1));
+      break;
+    case 'remove':
+      await commandRemove(args.slice(1));
       break;
     case 'stop':
       await commandStop();
