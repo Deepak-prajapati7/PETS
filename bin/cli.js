@@ -159,6 +159,25 @@ function appIsRunning(name) {
   return false;
 }
 
+function runningPetIds() {
+  try {
+    const record = JSON.parse(fs.readFileSync(path.join(store.getDataDir(), 'running.json'), 'utf8'));
+    return Array.isArray(record && record.pets) ? record.pets : [];
+  } catch {
+    return [];
+  }
+}
+
+async function waitForPets(names, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const running = new Set(runningPetIds());
+    if (names.every((name) => running.has(name))) return true;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  return false;
+}
+
 async function launch(names, petsById) {
   const labels = names.map((name) => petsById.get(name).name).join(', ');
 
@@ -188,12 +207,20 @@ async function launch(names, petsById) {
       fail(`could not send the add request to desktop-pets: ${error.message}`);
       return;
     }
-    console.log(`Adding ${labels} to the desktop.`);
+    if (!(await waitForPets(names))) {
+      fail(`the app is running, but it did not start ${labels}. Check the Desktop Pets debug log.`);
+      return;
+    }
+    console.log(`Pets ready on the desktop: ${labels}.`);
     return;
   }
 
   const appRoot = path.resolve(__dirname, '..');
-  const args = ['--load-dir-res', `--path=${appRoot}`];
+  const args = [
+    '--load-dir-res',
+    `--path=${appRoot}`,
+    `--desktop-pets-launch=${names.join(',')}`,
+  ];
   // Keep the app on the same data folder the CLI reads (DESKTOP_PETS_DATA_DIR).
   if (process.env.DESKTOP_PETS_DATA_DIR) {
     if (!isSafeDataDir(process.env.DESKTOP_PETS_DATA_DIR)) {
@@ -222,8 +249,12 @@ async function launch(names, petsById) {
   });
   child.unref();
 
-  console.log(`Launching ${labels}...`);
-  console.log('Pets keep running in the background.');
+  if (!(await waitForPets(names))) {
+    fail(`Desktop Pets did not start ${labels}. Check the Desktop Pets debug log for startup errors.`);
+    return;
+  }
+
+  console.log(`Pets ready on the desktop: ${labels}.`);
   console.log(
     'Right-click a pet for Feed, Sleep, Wake, Running, Playing, Jumping, Stats and Quit.'
   );
