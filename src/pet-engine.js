@@ -35,7 +35,8 @@ const TUNING = Object.freeze({
   runMinMs: 1800,
   runMaxMs: 4200,
   jumpVelocity: 620, // upward pixels per second for a hop
-  feedWalkSpeed: 78, // stage pixels per second while walking to food
+  // Match the 8 fps walk cycle closely so the sprite steps instead of skating.
+  feedWalkSpeed: 48, // stage pixels per second while walking to food
   playChaseSpeed: 165,
   sleepMinMs: 18000,
   sleepMaxMs: 36000,
@@ -703,7 +704,8 @@ class PetEngine {
     // Turn toward the snack and walk over to it with the real walk cycle.
     // Sliding in the idle pose looked like the pet was on ice skates.
     const foodCenter = food.x + food.size / 2;
-    this.facing = foodCenter < this.windowSize.width / 2 ? -1 : 1;
+    const petCenter = this.innerX + this.spriteWidth / 2;
+    this.facing = foodCenter < petCenter ? -1 : 1;
     this.targetInnerX = this.foodInnerX(foodCenter);
 
     const delta = this.targetInnerX - this.innerX;
