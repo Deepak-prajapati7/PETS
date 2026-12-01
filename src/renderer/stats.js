@@ -67,7 +67,7 @@ function setBar(row, track, fill, valueEl, value) {
   row.classList.toggle('low', clamped <= 25);
   if (track) track.setAttribute('aria-valuenow', String(clamped));
   fill.style.width = `${clamped}%`;
-  valueEl.textContent = String(clamped);
+  valueEl.textContent = `${clamped}%`;
 }
 
 function render(data) {

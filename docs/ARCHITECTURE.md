@@ -43,7 +43,7 @@ release archive loads Electron, and Electron is a `devDependency`.
 | Piece | Where | Responsibility |
 | --- | --- | --- |
 | Launcher | archive `desktop-pets` / `desktop-pets.cmd` | `cd` into the archive and run the runtime with `--load-dir-res` |
-| CLI | `bin/cli.js` | `run`, `list`, `stats`, `reset`; starts the runtime detached; reads the same state file |
+| CLI | `bin/cli.js` | `run`, `remove`, `stop`, `list`, `stats`, `reset`; starts the runtime detached or sends add/remove requests to the active controller |
 | Controller | `resources/controller.js` | app lifecycle: discovers packs, spawns pet windows, owns the engine instances, tray, break reminders, persistence, quit |
 | Pet window | `resources/pet.html` + `js/bridge-pet.js` | one per pet; renders snapshots, menus, drag, click-through, and forwards actions |
 | Stats card | `resources/stats.html` + `js/bridge-stats.js` | small read-only window with live bars |
@@ -79,6 +79,9 @@ controller                                   pet window
   controller.
 - `inbox-<pet>.jsonl` is append-only. Pet windows write `{"type": "feed"}` and
   friends; the controller drains and truncates it ~16 times a second.
+- `control.jsonl` accepts terminal requests to add pets, remove selected pets,
+  remove every pet, show pets, or quit the app. Pet IDs are validated again by
+  the controller before a window is created or removed.
 - `init.json` carries the validated pet config and the asset URLs the window
   needs at boot; `running.json` records the open pet ids so a restart reopens
   the same set.

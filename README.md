@@ -123,6 +123,24 @@ Launch **Desktop Pets** from **Applications** (macOS), the **Start Menu** or
 | **Playing** | Drag the bouncing ball while the pet chases it |
 | **Menu-bar / System tray icon** | Show/Hide pets, Add `<pet>`, Remove `<pet>`, or **Quit Desktop Pets** |
 
+### Terminal commands
+
+With Node.js installed, use the CLI to add and remove pets while Desktop Pets
+is already running:
+
+```bash
+desktop-pets list
+desktop-pets run cat dog       # launch the app or add both pets to it
+desktop-pets remove cat        # remove one pet; its saved stats stay
+desktop-pets remove --all      # remove every pet and leave the tray app open
+desktop-pets stats
+desktop-pets stop               # close every pet and quit the app
+```
+
+The same commands work with `npx desktop-pets` or `node bin/cli.js` from a
+source checkout. Right-click a pet and choose **Stats** for its live stats
+card, or **Feed**, **Playing**, **Running**, and **Jumping** to interact with it.
+
 ### Quitting Desktop Pets
 
 - **From the system tray / menu bar (recommended):** Right-click (or click on
@@ -317,6 +335,8 @@ A Node CLI lives at [bin/cli.js](bin/cli.js) for npm installs, development, and 
 ```bash
 desktop-pets run cat
 desktop-pets stop
+desktop-pets remove cat
+desktop-pets remove --all
 desktop-pets setup
 desktop-pets list
 desktop-pets stats

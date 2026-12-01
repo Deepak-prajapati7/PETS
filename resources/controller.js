@@ -58,7 +58,7 @@
     'Stretch your legs!',
     'Look away from the screen for a minute.',
   ];
-  const STATS_SIZE = { width: 304, height: 172 };
+  const STATS_SIZE = { width: 320, height: 250 };
   // Neutralino's macOS tray implementation segfaults the process when
   // os.setTray() is called a second time, so on Darwin the menu is built once
   // and left alone; elsewhere it is rebuilt whenever the running set changes.
