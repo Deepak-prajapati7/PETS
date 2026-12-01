@@ -88,7 +88,7 @@ Rules that the loader enforces:
 - Every frame in a strip is the same size (`frameWidth` x `frameHeight`).
 - The strip is one row: image width = `frameWidth * frames`.
 - Image height = `frameHeight`.
-- `frames` is between 1 and 120, `fps` between 0 and 60.
+- `frames` is between 1 and 120, `fps` greater than 0 and at most 60.
 
 Art guidance:
 

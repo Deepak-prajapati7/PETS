@@ -127,3 +127,25 @@ test('sheet dimensions must match the frame count in pet.json', () => {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test('non-string, prototype-key and symlinked pet pack files are rejected', () => {
+  assert.throws(() => loadPet(null), /invalid pet name/);
+  assert.throws(() => loadPet('__proto__'), /invalid pet name/);
+  assert.throws(() => loadPet('constructor'), /invalid pet name/);
+
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-pets-symlink-'));
+  const petDir = path.join(tempDir, 'sympet');
+  try {
+    fs.mkdirSync(petDir);
+    fs.cpSync(path.join(PROJECT_PETS, 'cat'), petDir, { recursive: true });
+    fs.rmSync(path.join(petDir, 'idle.png'));
+    try {
+      fs.symlinkSync(path.join(PROJECT_PETS, 'dog', 'idle.png'), path.join(petDir, 'idle.png'));
+    } catch {
+      return;
+    }
+    assert.throws(() => loadPet('sympet', { petsDir: tempDir }), /symbolic link/);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

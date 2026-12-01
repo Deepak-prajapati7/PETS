@@ -6,6 +6,7 @@
 // each pet as its own OS process; Ctrl+C on the controller alone leaves those
 // behind, which is why this wrapper is needed.
 
+const fs = require('node:fs');
 const { spawn, spawnSync } = require('node:child_process');
 const path = require('node:path');
 
@@ -20,9 +21,9 @@ function binaryName() {
     case 'win32':
       return 'neutralino-win_x64.exe';
     default:
-      return process.arch === 'arm64'
-        ? 'neutralino-linux_arm64'
-        : 'neutralino-linux_x64';
+      if (process.arch === 'arm64') return 'neutralino-linux_arm64';
+      if (process.arch === 'arm') return 'neutralino-linux_armhf';
+      return 'neutralino-linux_x64';
   }
 }
 
@@ -45,10 +46,22 @@ function killAllNeutralino(onDone) {
     }
     let pids = [];
     try {
-      const out = spawnSync('pgrep', ['-x', BINARY], { encoding: 'utf8' });
-      pids = (out.stdout || '').split(/\n/).map((s) => s.trim()).filter(Boolean);
+      const psOut = spawnSync('ps', ['-eo', 'pid=,args='], { encoding: 'utf8' });
+      if (psOut.status === 0 && psOut.stdout) {
+        for (const line of psOut.stdout.split('\n')) {
+          const match = /^\s*(\d+)\s+(\S+)/.exec(line);
+          if (!match) continue;
+          const pid = Number(match[1]);
+          if (pid !== process.pid && path.basename(match[2]) === BINARY) {
+            pids.push(String(pid));
+          }
+        }
+      } else {
+        const out = spawnSync('pgrep', ['-x', BINARY], { encoding: 'utf8' });
+        pids = (out.stdout || '').split(/\n/).map((s) => s.trim()).filter(Boolean);
+      }
     } catch {
-      /* pgrep missing */
+      /* process listing unavailable */
     }
     for (const p of pids) {
       try { process.kill(Number(p), 'SIGTERM'); } catch { /* gone */ }
@@ -107,6 +120,10 @@ function killTree(pid) {
 
 function startApp() {
   const binary = path.join(ROOT, 'bin', BINARY);
+  if (!fs.existsSync(binary)) {
+    console.error(`[run-app] missing Neutralino runtime (${BINARY}). Run "npm run runtime" first.`);
+    process.exit(1);
+  }
   const args = ['--load-dir-res', `--path=${ROOT}`, ...process.argv.slice(2)];
   // The controller honours this argument, so DEV and CLI runs share one folder.
   if (process.env.DESKTOP_PETS_DATA_DIR) {

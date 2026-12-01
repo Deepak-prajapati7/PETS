@@ -11,11 +11,12 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { REQUIRED_ANIMATIONS } = require('./pet-engine');
+const { SAFE_ID, isSafeId } = require('./ipc-validation');
 
 const DEFAULT_PETS_DIR = path.join(__dirname, '..', 'pets');
 const FOOD_TYPES = Object.freeze(['meat', 'fish', 'grass', 'seeds']);
 const DEFAULT_FOOD = 'meat';
-const SAFE_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+const SAFE_NAME = SAFE_ID;
 const SAFE_FILE = /^[a-z0-9][a-z0-9._-]*\.png$/i;
 
 // Limits keep a broken or hostile pack from eating memory. They are far above
@@ -46,7 +47,7 @@ function listPetIds(directory = petsDirectory()) {
   }
 
   return entries
-    .filter((entry) => entry.isDirectory() && SAFE_NAME.test(entry.name))
+    .filter((entry) => entry.isDirectory() && isSafeId(entry.name))
     .map((entry) => entry.name)
     .sort((a, b) => a.localeCompare(b));
 }
@@ -105,7 +106,10 @@ function asOptionalString(value, field, maxLength) {
  */
 function validatePet(raw, options = {}) {
   const directory = options.directory ? path.resolve(options.directory) : null;
-  const id = options.id || 'pet';
+  const id = options.id === undefined ? 'pet' : options.id;
+  if (!isSafeId(id)) {
+    throw new Error(`invalid pet name "${String(id)}" (use letters, numbers, "-" or "_")`);
+  }
 
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('pet.json must contain an object');
@@ -143,11 +147,12 @@ function validatePet(raw, options = {}) {
     throw new Error('"animations" must be an object');
   }
 
+  const realDir = directory ? fs.realpathSync(directory) : null;
   const animations = {};
   let totalBytes = 0;
   for (const state of REQUIRED_ANIMATIONS) {
     const definition = raw.animations[state];
-    if (!definition || typeof definition !== 'object') {
+    if (!definition || typeof definition !== 'object' || Array.isArray(definition)) {
       throw new Error(`missing required animation "${state}"`);
     }
 
@@ -165,10 +170,20 @@ function validatePet(raw, options = {}) {
 
     const filePath = directory ? path.join(directory, file) : null;
     if (filePath) {
+      let lstat;
       let stat;
       try {
+        lstat = fs.lstatSync(filePath);
+        if (lstat.isSymbolicLink()) {
+          throw new Error(`animations.${state}.file must not be a symbolic link: ${file}`);
+        }
+        const realFile = fs.realpathSync(filePath);
+        if (realFile !== path.join(realDir, file)) {
+          throw new Error(`animations.${state}.file escapes the pack folder: ${file}`);
+        }
         stat = fs.statSync(filePath);
-      } catch {
+      } catch (error) {
+        if (error && /symbolic link|escapes/.test(error.message)) throw error;
         throw new Error(`animations.${state}.file is missing: ${file}`);
       }
       if (!stat.isFile() || stat.size === 0) {
@@ -224,15 +239,24 @@ function validatePet(raw, options = {}) {
 
 /** Load and validate one pet pack by folder name. */
 function loadPet(id, options = {}) {
-  if (!SAFE_NAME.test(id)) {
-    throw new Error(`invalid pet name "${id}" (use letters, numbers, "-" or "_")`);
+  if (!isSafeId(id)) {
+    throw new Error(`invalid pet name "${String(id)}" (use letters, numbers, "-" or "_")`);
   }
 
-  const directory = path.join(options.petsDir || petsDirectory(), id);
+  const rootDir = path.resolve(options.petsDir || petsDirectory());
+  const directory = path.join(rootDir, id);
   const configFile = path.join(directory, 'pet.json');
 
   let raw;
   try {
+    const dirStat = fs.lstatSync(directory);
+    if (dirStat.isSymbolicLink()) {
+      throw new Error(`pet pack "${id}" must not be a symbolic link`);
+    }
+    const cfgLstat = fs.lstatSync(configFile);
+    if (cfgLstat.isSymbolicLink()) {
+      throw new Error('pet.json must not be a symbolic link');
+    }
     const stat = fs.statSync(configFile);
     if (stat.size > LIMITS.configBytes) {
       throw new Error(`pet.json is ${Math.round(stat.size / 1024)} KB, too large to be a pet pack`);

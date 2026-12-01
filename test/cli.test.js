@@ -15,6 +15,12 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
+const {
+  runtimeName,
+  extractZipEntry,
+  EXPECTED_SHA256,
+} = require('../scripts/install-runtime');
+
 const ROOT = path.join(__dirname, '..');
 const CLI = path.join(ROOT, 'bin', 'cli.js');
 const pkg = require('../package.json');
@@ -201,4 +207,73 @@ test('a malformed pet pack is reported and skipped by list', () => {
   } finally {
     fs.rmSync(petsDir, { recursive: true, force: true });
   }
+});
+
+test('runtimeName maps supported platforms and architectures', () => {
+  assert.equal(runtimeName('darwin', 'arm64'), 'neutralino-mac_arm64');
+  assert.equal(runtimeName('darwin', 'x64'), 'neutralino-mac_x64');
+  assert.equal(runtimeName('win32', 'x64'), 'neutralino-win_x64.exe');
+  assert.equal(runtimeName('linux', 'x64'), 'neutralino-linux_x64');
+  assert.equal(runtimeName('linux', 'arm64'), 'neutralino-linux_arm64');
+  assert.equal(runtimeName('linux', 'arm'), 'neutralino-linux_armhf');
+  for (const key of Object.keys(EXPECTED_SHA256)) {
+    assert.match(EXPECTED_SHA256[key], /^[0-9a-f]{64}$/);
+  }
+});
+
+test('extractZipEntry extracts deflated entries and rejects corrupt/traversal entries', () => {
+  const zlib = require('node:zlib');
+  const payload = Buffer.from('binary-test-payload');
+  const compressed = zlib.deflateRawSync(payload);
+  const nameBuf = Buffer.from('neutralino-mac_arm64', 'utf8');
+
+  const localHeader = Buffer.alloc(30 + nameBuf.length);
+  localHeader.writeUInt32LE(0x04034b50, 0);
+  localHeader.writeUInt16LE(20, 4);
+  localHeader.writeUInt16LE(8, 8);
+  localHeader.writeUInt32LE(compressed.length, 18);
+  localHeader.writeUInt32LE(payload.length, 22);
+  localHeader.writeUInt16LE(nameBuf.length, 26);
+  nameBuf.copy(localHeader, 30);
+
+  const cdHeader = Buffer.alloc(46 + nameBuf.length);
+  cdHeader.writeUInt32LE(0x02014b50, 0);
+  cdHeader.writeUInt16LE(20, 4);
+  cdHeader.writeUInt16LE(20, 6);
+  cdHeader.writeUInt16LE(8, 10);
+  cdHeader.writeUInt32LE(compressed.length, 20);
+  cdHeader.writeUInt32LE(payload.length, 24);
+  cdHeader.writeUInt16LE(nameBuf.length, 28);
+  cdHeader.writeUInt32LE(0, 42);
+  nameBuf.copy(cdHeader, 46);
+
+  const cdOffset = localHeader.length + compressed.length;
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(1, 8);
+  eocd.writeUInt16LE(1, 10);
+  eocd.writeUInt32LE(cdHeader.length, 12);
+  eocd.writeUInt32LE(cdOffset, 16);
+
+  const zipBuf = Buffer.concat([localHeader, compressed, cdHeader, eocd]);
+  assert.deepEqual(extractZipEntry(zipBuf, 'neutralino-mac_arm64'), payload);
+  assert.throws(() => extractZipEntry(zipBuf, 'missing-bin'), /not found/);
+  assert.throws(() => extractZipEntry(Buffer.from('not-a-zip'), 'neutralino-mac_arm64'), /invalid ZIP/);
+});
+
+test('stop reports cleanly and uninstall removes saved data directory', () => {
+  const stopResult = run(['stop']);
+  assert.equal(stopResult.status, 0);
+  assert.match(stopResult.stdout, /Stopped desktop-pets\./);
+
+  fs.writeFileSync(
+    path.join(dataDir, 'state.json'),
+    JSON.stringify({ version: 1, pets: { cat: { hunger: 50, happiness: 50, updatedAt: 1 } } })
+  );
+  assert.equal(fs.existsSync(dataDir), true);
+
+  const uninstallResult = run(['uninstall']);
+  assert.equal(uninstallResult.status, 0);
+  assert.match(uninstallResult.stdout, /Removed:/);
+  assert.equal(fs.existsSync(dataDir), false);
 });

@@ -10,26 +10,32 @@
  */
 
 (function () {
+  const V = window.DesktopPetsValidation;
   const params = new URLSearchParams(location.search);
-  const WID = params.get('wid') || 'pet';
+  const rawWid = params.get('wid');
+  const WID = V && V.isSafeId(rawWid) ? rawWid : null;
   function dataDirFromArgs(args) {
     for (const arg of Array.isArray(args) ? args : []) {
       const match = /^--desktop-pets-data-dir=(.+)$/.exec(arg);
-      if (match) return match[1];
+      if (match && (!V || V.isSafeDataDir(match[1]))) return match[1];
     }
     return '';
   }
   const DATA_DIR =
     dataDirFromArgs(window.NL_ARGS) ||
-    (typeof NL_DATAPATH === 'string' && NL_DATAPATH) ||
+    (typeof NL_DATAPATH === 'string' && (!V || V.isSafeDataDir(NL_DATAPATH)) && NL_DATAPATH) ||
     `${NL_PATH}/data`;
   const IPC_FILE = `${DATA_DIR}/ipc.json`;
-  const INBOX_FILE = `${DATA_DIR}/inbox-${WID}.jsonl`;
+  const LOCK_FILE = `${DATA_DIR}/controller.lock`;
+  const INBOX_FILE = WID ? `${DATA_DIR}/inbox-${WID}.jsonl` : '';
 
   let missingPolls = 0;
+  let lastBeat = -1;
+  let staleBeatPolls = 0;
   let closing = false;
 
   async function send(event) {
+    if (!INBOX_FILE) return;
     try {
       await Neutralino.filesystem.appendFile(INBOX_FILE, `${JSON.stringify(event)}\n`);
     } catch {
@@ -53,10 +59,27 @@
   }
 
   async function readEntry() {
+    if (!WID) return null;
     try {
       const text = await Neutralino.filesystem.readFile(IPC_FILE);
       const data = JSON.parse(text);
-      return (data && data.pets && data.pets[WID]) || null;
+      if (data && data.quitting === true) return { closing: true };
+      if (data && typeof data.beat === 'number') {
+        if (data.beat !== lastBeat) {
+          lastBeat = data.beat;
+          staleBeatPolls = 0;
+        } else {
+          staleBeatPolls += 1;
+          if (staleBeatPolls >= 5) {
+            try {
+              await Neutralino.filesystem.readFile(LOCK_FILE);
+            } catch {
+              return { closing: true };
+            }
+          }
+        }
+      }
+      return data && data.pets && Object.hasOwn(data.pets, WID) ? data.pets[WID] : null;
     } catch {
       return null;
     }
@@ -64,8 +87,16 @@
 
   window.desktopPetsStats = {
     get: async () => {
+      if (!WID) {
+        await closeWindow();
+        throw new Error('Invalid pet identifier.');
+      }
       const entry = await readEntry();
-      if (!entry || entry.closing) {
+      if (entry && entry.closing) {
+        await closeWindow();
+        throw new Error('This pet is no longer running.');
+      }
+      if (!entry) {
         missingPolls += 1;
         // The pet was removed while the card was open.
         if (missingPolls > 3) await closeWindow();
@@ -84,6 +115,10 @@
       await closeWindow();
     },
   };
+
+  Neutralino.events.on('windowClose', () => {
+    send({ type: 'stats-closed' }).finally(() => closeWindow());
+  });
 
   window.addEventListener('beforeunload', () => {
     send({ type: 'stats-closed' }).catch(() => {});

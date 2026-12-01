@@ -28,6 +28,7 @@
   },
   "files": [
     "bin/cli.js",
+    "scripts/install-runtime.js",
     "resources/",
     "src/",
     "pets/",
@@ -35,9 +36,12 @@
     "neutralino.config.json",
     "README.md",
     "CONTRIBUTING.md",
+    "SECURITY.md",
+    "ARTWORK-LICENSE.md",
     "LICENSE"
   ],
   "scripts": {
+    "postinstall": "node scripts/install-runtime.js --quiet",
     "start": "npm run dev",
     "dev": "node scripts/run-app.js",
     "stop": "node scripts/run-app.js --stop",
@@ -49,6 +53,11 @@
     "sprites": "node scripts/generate-placeholder-sprites.js",
     "trim": "node scripts/trim-electron.js",
     "smoke": "node scripts/smoke.js",
+    "build": "node scripts/build-release.js",
+    "build:mac": "node scripts/build-release.js --mac",
+    "build:win": "node scripts/build-release.js --win",
+    "build:linux": "node scripts/build-release.js --linux",
+    "build:all": "node scripts/build-release.js --all",
     "pack": "node scripts/package.js",
     "prepublishOnly": "npm test && npm run lint && npm run format:check"
   },

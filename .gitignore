@@ -4,6 +4,7 @@ node_modules/
 # Neutralino runtime binaries and build output (fetched with `npm run runtime`)
 bin/neutralino-*
 dist/
+releases/
 .tmp/
 resources.neu
 resources/js/neutralino.d.ts

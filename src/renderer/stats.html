@@ -14,26 +14,47 @@
     <main id="card" role="dialog" aria-label="Pet stats">
       <header class="head">
         <div class="who">
-          <h1 id="pet-name">Pet</h1>
+          <div class="title-row">
+            <h1 id="pet-name">Pet</h1>
+            <span id="pet-food" class="food-chip" hidden></span>
+          </div>
           <p id="pet-state" class="state"><span class="dot"></span><span id="state-text">Hanging out</span></p>
         </div>
         <button id="close" class="close" type="button" aria-label="Close stats">×</button>
       </header>
 
-      <div class="stat" id="hunger-row">
-        <span class="label">Hunger</span>
-        <span class="track">
-          <span id="hunger-fill" class="fill hunger"></span>
-        </span>
-        <span id="hunger-value" class="value">0</span>
-      </div>
+      <div class="meters">
+        <div class="stat" id="hunger-row">
+          <span class="label">Hunger</span>
+          <span
+            id="hunger-track"
+            class="track"
+            role="progressbar"
+            aria-label="Hunger"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="0"
+          >
+            <span id="hunger-fill" class="fill hunger"></span>
+          </span>
+          <span id="hunger-value" class="value">0</span>
+        </div>
 
-      <div class="stat" id="happiness-row">
-        <span class="label">Happy</span>
-        <span class="track">
-          <span id="happiness-fill" class="fill happiness"></span>
-        </span>
-        <span id="happiness-value" class="value">0</span>
+        <div class="stat" id="happiness-row">
+          <span class="label">Happy</span>
+          <span
+            id="happiness-track"
+            class="track"
+            role="progressbar"
+            aria-label="Happiness"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="0"
+          >
+            <span id="happiness-fill" class="fill happiness"></span>
+          </span>
+          <span id="happiness-value" class="value">0</span>
+        </div>
       </div>
 
       <p id="mood" class="mood">Living the good life.</p>

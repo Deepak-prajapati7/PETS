@@ -30,6 +30,7 @@ const {
 const { PetEngine } = require('./pet-engine');
 const store = require('./store');
 const { listPets, loadPet, getWindowSize } = require('./pet-loader');
+const { PET_ACTIONS, isCoordinate } = require('./ipc-validation');
 
 const APP_ROOT = path.join(__dirname, '..');
 const PRELOAD_PATH = path.join(__dirname, 'preload.js');
@@ -41,7 +42,7 @@ const SMOKE = process.env.DESKTOP_PETS_SMOKE === '1';
 
 // The stats card is a small always-on-top window that follows its pet. The
 // size is fixed so it never covers more of the desktop than the card itself.
-const STATS_SIZE = Object.freeze({ width: 288, height: 152 });
+const STATS_SIZE = Object.freeze({ width: 304, height: 172 });
 
 // 25 simulation steps per second is plenty for sprites that animate at 3-8
 // fps, and it keeps weak machines from spending all their time in IPC.
@@ -1056,26 +1057,7 @@ function entryForSender(sender) {
 
 // Every action a pet window may request. Anything else is refused, so a broken
 // or compromised renderer cannot reach an unexpected branch.
-const PET_ACTIONS = new Set([
-  'feed',
-  'run',
-  'jump',
-  'play',
-  'toggle-sleep',
-  'pet',
-  'drag-start',
-  'drag-end',
-  'ball-grab',
-  'ball-release',
-  'context-menu',
-]);
-
-// Coordinates outside this are not a place on any display.
-const MAX_COORDINATE = 100000;
-
-function isCoordinate(value) {
-  return Number.isFinite(value) && Math.abs(value) <= MAX_COORDINATE;
-}
+const ALLOWED_PET_ACTIONS = new Set(PET_ACTIONS);
 
 function setupIpc() {
   ipcMain.handle('pet:init', (event) => {
@@ -1105,7 +1087,7 @@ function setupIpc() {
     if (!entry || !payload || typeof payload !== 'object') return { ok: false };
 
     const type = payload.type;
-    if (typeof type !== 'string' || !PET_ACTIONS.has(type)) {
+    if (typeof type !== 'string' || !ALLOWED_PET_ACTIONS.has(type)) {
       return { ok: false, error: 'unknown action' };
     }
 
@@ -1149,11 +1131,9 @@ function setupIpc() {
 
   ipcMain.on('pet:ball-move', (event, payload) => {
     const entry = entryForSender(event.sender);
-    if (!entry || !payload || typeof payload !== 'object') return;
-    const x = Number(payload.x);
-    const y = Number(payload.y);
-    if (!isCoordinate(x) || !isCoordinate(y)) return;
-    entry.engine.moveBall(x, y);
+    if (!entry || !payload || typeof payload !== 'object' || Array.isArray(payload)) return;
+    if (!isCoordinate(payload.x) || !isCoordinate(payload.y)) return;
+    entry.engine.moveBall(payload.x, payload.y);
   });
 
   ipcMain.handle('pet:stats', (event) => {

@@ -15,6 +15,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { createStats, applyOfflineDecay, clamp, round1 } = require('./pet-engine');
+const { isSafeId, isSafeDataDir } = require('./ipc-validation');
 
 // The Neutralino runtime stores app data under the applicationId from
 // neutralino.config.json, so the CLI has to use the exact same folder to see
@@ -28,7 +29,12 @@ const MAX_CORRUPT_BACKUPS = 3;
 let configuredDir = null;
 
 function platformDir(name, platform, env, home) {
-  if (env.DESKTOP_PETS_DATA_DIR) return path.resolve(env.DESKTOP_PETS_DATA_DIR);
+  if (env.DESKTOP_PETS_DATA_DIR) {
+    if (!isSafeDataDir(env.DESKTOP_PETS_DATA_DIR)) {
+      throw new Error('invalid DESKTOP_PETS_DATA_DIR');
+    }
+    return path.resolve(env.DESKTOP_PETS_DATA_DIR);
+  }
 
   switch (platform) {
     case 'darwin':
@@ -55,7 +61,14 @@ function legacyDataDir(platform = process.platform, env = process.env, home = os
  * app.getPath('userData'); tests use a temp folder.
  */
 function configure(directory) {
-  configuredDir = directory ? path.resolve(directory) : null;
+  if (directory === null || directory === undefined || directory === '') {
+    configuredDir = null;
+    return;
+  }
+  if (!isSafeDataDir(directory)) {
+    throw new Error('invalid data directory');
+  }
+  configuredDir = path.resolve(directory);
 }
 
 function getDataDir() {
@@ -106,7 +119,7 @@ function normalizeState(raw) {
   raw = migrate(raw);
   if (raw.pets && typeof raw.pets === 'object' && !Array.isArray(raw.pets)) {
     for (const [name, entry] of Object.entries(raw.pets)) {
-      if (typeof name !== 'string' || !name) continue;
+      if (!Object.hasOwn(raw.pets, name) || !isSafeId(name)) continue;
       const normalized = normalizeEntry(entry);
       if (normalized) pets[name] = normalized;
     }
@@ -155,13 +168,20 @@ function migrateLegacyState(file, legacy = path.join(legacyDataDir(), 'state.jso
     return false;
   }
 
+  const temp = `${file}.${process.pid}.tmp`;
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, text, 'utf8');
-    console.warn(`[desktop-pets] moved saved stats from ${legacy}`);
+    fs.writeFileSync(temp, text, 'utf8');
+    fs.renameSync(temp, file);
+    console.warn('[desktop-pets] migrated saved stats from previous app data folder');
     return true;
   } catch (error) {
-    console.warn(`[desktop-pets] could not move saved stats from ${legacy}: ${error.message}`);
+    try {
+      fs.rmSync(temp, { force: true });
+    } catch {
+      /* ignore */
+    }
+    console.warn(`[desktop-pets] could not migrate legacy stats: ${error.message}`);
     return false;
   }
 }
@@ -178,7 +198,7 @@ function loadState() {
       if (!configuredDir && migrateLegacyState(file)) return loadState();
       return emptyState();
     }
-    console.warn(`[desktop-pets] could not read ${file}: ${error.message}`);
+    console.warn(`[desktop-pets] could not read state.json: ${error.message}`);
     return emptyState();
   }
 
@@ -192,9 +212,9 @@ function loadState() {
     for (let n = 2; fs.existsSync(backup); n += 1) backup = `${file}.corrupt-${Date.now()}-${n}`;
     try {
       fs.renameSync(file, backup);
-      console.warn(`[desktop-pets] state file was invalid; moved it to ${backup}`);
+      console.warn(`[desktop-pets] state.json was invalid; backed up to ${path.basename(backup)}`);
     } catch (renameError) {
-      console.warn(`[desktop-pets] state file was invalid and could not be backed up: ${renameError.message}`);
+      console.warn(`[desktop-pets] state.json was invalid and could not be backed up: ${renameError.message}`);
     }
     return emptyState();
   }
@@ -237,8 +257,9 @@ function saveState(state) {
 
 /** Raw saved entry for a pet, or null if it has never been saved. */
 function getPetState(name) {
+  if (!isSafeId(name)) return null;
   const state = loadState();
-  return state.pets[name] || null;
+  return Object.hasOwn(state.pets, name) ? state.pets[name] : null;
 }
 
 /**
@@ -246,10 +267,16 @@ function getPetState(name) {
  * @param {Record<string, {hunger:number,happiness:number,updatedAt?:number}>} entries
  */
 function savePetStates(entries) {
+  if (!entries || typeof entries !== 'object' || Array.isArray(entries)) {
+    throw new TypeError('entries must be an object');
+  }
   const state = loadState();
   const now = Date.now();
   for (const [name, entry] of Object.entries(entries)) {
-    if (!entry) continue;
+    if (!Object.hasOwn(entries, name) || !isSafeId(name)) {
+      throw new Error(`invalid pet name "${String(name)}"`);
+    }
+    if (!entry || typeof entry !== 'object') continue;
     const stats = createStats(entry);
     state.pets[name] = {
       hunger: round1(stats.hunger),
@@ -262,6 +289,7 @@ function savePetStates(entries) {
 }
 
 function savePetState(name, entry) {
+  if (!isSafeId(name)) throw new Error(`invalid pet name "${String(name)}"`);
   return savePetStates({ [name]: entry }).pets[name];
 }
 
@@ -285,6 +313,7 @@ function loadPetStats(name, now = Date.now()) {
 
 /** Reset a pet to full hunger/happiness and stamp it as saved now. */
 function resetPetState(name, now = Date.now()) {
+  if (!isSafeId(name)) throw new Error(`invalid pet name "${String(name)}"`);
   const defaultStats = createStats();
   savePetState(name, { ...defaultStats, updatedAt: now });
   return {

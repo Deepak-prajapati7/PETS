@@ -601,3 +601,36 @@ test('moving the pet to another display keeps it inside that display', () => {
   assert.equal(engine.x, 1440 + 1280 - WINDOW.width);
   assert.equal(engine.y, 720 - WINDOW.height);
 });
+
+test('engine rejects NaN, Infinity and malformed coordinates/bounds', () => {
+  const { engine, now } = setup();
+  const startX = engine.x;
+  const startY = engine.y;
+
+  assert.equal(engine.setPosition(NaN, 100), false);
+  assert.equal(engine.setPosition(100, Infinity), false);
+  assert.equal(engine.setPosition('100', 100), false);
+  assert.equal(engine.x, startX);
+  assert.equal(engine.y, startY);
+
+  assert.equal(engine.setBounds({ x: NaN, y: 0, width: 800, height: 600 }), false);
+  assert.equal(engine.setBounds({ x: 0, y: 0, width: 0, height: 600 }), false);
+  assert.equal(engine.bounds.width, BOUNDS.width);
+
+  engine.play(now());
+  const ballX = engine.ball.x;
+  const ballY = engine.ball.y;
+  assert.equal(engine.moveBall(NaN, 50), false);
+  assert.equal(engine.moveBall(50, Infinity), false);
+  assert.equal(engine.moveBall('50', 50), false);
+  assert.equal(engine.ball.x, ballX);
+  assert.equal(engine.ball.y, ballY);
+
+  const snap = engine.tick(NaN);
+  assert.equal(Number.isFinite(snap.x), true);
+  assert.equal(Number.isFinite(snap.stats.hunger), true);
+
+  assert.throws(() => new PetEngine({ pet: { frameWidth: NaN, frameHeight: 48 }, windowSize: WINDOW }), TypeError);
+  assert.throws(() => new PetEngine({ pet: PET, windowSize: { width: 0, height: 100 } }), TypeError);
+  assert.throws(() => new PetEngine({ pet: PET, windowSize: WINDOW, bounds: { x: 0, y: 0, width: -1, height: 100 } }), TypeError);
+});

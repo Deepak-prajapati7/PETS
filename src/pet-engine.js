@@ -65,6 +65,23 @@ const OFFLINE_DECAY = Object.freeze({
   maxHappinessLoss: 45,
 });
 
+function isValidBounds(bounds) {
+  return Boolean(
+    bounds &&
+      typeof bounds === 'object' &&
+      typeof bounds.x === 'number' &&
+      Number.isFinite(bounds.x) &&
+      typeof bounds.y === 'number' &&
+      Number.isFinite(bounds.y) &&
+      typeof bounds.width === 'number' &&
+      Number.isFinite(bounds.width) &&
+      bounds.width > 0 &&
+      typeof bounds.height === 'number' &&
+      Number.isFinite(bounds.height) &&
+      bounds.height > 0
+  );
+}
+
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
@@ -149,11 +166,30 @@ class PetEngine {
       random = Math.random,
     } = options;
 
-    if (!pet || !Number.isFinite(pet.frameWidth) || !Number.isFinite(pet.frameHeight)) {
+    if (
+      !pet ||
+      typeof pet.frameWidth !== 'number' ||
+      !Number.isFinite(pet.frameWidth) ||
+      pet.frameWidth <= 0 ||
+      typeof pet.frameHeight !== 'number' ||
+      !Number.isFinite(pet.frameHeight) ||
+      pet.frameHeight <= 0
+    ) {
       throw new TypeError('PetEngine requires a pet config with frameWidth and frameHeight');
     }
-    if (!windowSize || !Number.isFinite(windowSize.width) || !Number.isFinite(windowSize.height)) {
+    if (
+      !windowSize ||
+      typeof windowSize.width !== 'number' ||
+      !Number.isFinite(windowSize.width) ||
+      windowSize.width <= 0 ||
+      typeof windowSize.height !== 'number' ||
+      !Number.isFinite(windowSize.height) ||
+      windowSize.height <= 0
+    ) {
       throw new TypeError('PetEngine requires a windowSize');
+    }
+    if (bounds !== undefined && !isValidBounds(bounds)) {
+      throw new TypeError('PetEngine bounds must have finite coordinates and positive dimensions');
     }
 
     // Stored as petConfig so it cannot shadow the pet() interaction method.
@@ -161,7 +197,8 @@ class PetEngine {
     this.now = now;
     this.random = random;
 
-    this.scale = Number(pet.scale) || 1;
+    const rawScale = pet.scale === undefined ? 1 : Number(pet.scale);
+    this.scale = Number.isFinite(rawScale) && rawScale > 0 ? rawScale : 1;
     this.spriteWidth = Math.round(pet.frameWidth * this.scale);
     this.spriteHeight = Math.round(pet.frameHeight * this.scale);
     this.bottomPadding = Number.isFinite(pet.bottomPadding) ? pet.bottomPadding : 8;
@@ -217,25 +254,32 @@ class PetEngine {
 
   /** Update the work area, e.g. when the window moves between displays. */
   setBounds(bounds) {
-    if (!bounds) return;
+    if (!isValidBounds(bounds)) return false;
     this.bounds = { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
     this.groundY = this.bounds.y + this.bounds.height - this.windowSize.height;
     this.x = this.clampX(this.x);
-    this.y = Math.min(this.y, this.groundY);
+    this.y = this.clampY(this.y);
+    return true;
   }
 
   clampX(x) {
-    return clamp(x, this.bounds.x, this.bounds.x + this.bounds.width - this.windowSize.width);
+    const maxX = Math.max(this.bounds.x, this.bounds.x + this.bounds.width - this.windowSize.width);
+    return clamp(x, this.bounds.x, maxX);
   }
 
   clampY(y) {
-    return clamp(y, this.bounds.y, this.groundY);
+    const maxY = Math.max(this.bounds.y, this.groundY);
+    return clamp(y, this.bounds.y, maxY);
   }
 
   /** Move the whole pet window (used by dragging and by the main process). */
   setPosition(x, y) {
+    if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) {
+      return false;
+    }
     this.x = this.clampX(x);
     this.y = this.clampY(y);
+    return true;
   }
 
   /** Screen rectangle the sprite currently occupies. */
@@ -267,6 +311,7 @@ class PetEngine {
    * out its stats in one step.
    */
   tick(now = this.now()) {
+    if (typeof now !== 'number' || !Number.isFinite(now)) now = this.now();
     const dt = clamp(now - this.lastTickAt, 0, TUNING.maxTickMs);
     this.lastTickAt = now;
 
@@ -791,9 +836,12 @@ class PetEngine {
 
   moveBall(x, y) {
     if (!this.ball) return false;
+    if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) {
+      return false;
+    }
     const radius = this.ball.radius;
-    this.ball.x = clamp(Number(x) || 0, radius, this.windowSize.width - radius);
-    this.ball.y = clamp(Number(y) || 0, radius, this.windowSize.height - this.bottomPadding - radius);
+    this.ball.x = clamp(x, radius, this.windowSize.width - radius);
+    this.ball.y = clamp(y, radius, this.windowSize.height - this.bottomPadding - radius);
     if (this.ball.grabbed) {
       this.ball.vx = 0;
       this.ball.vy = 0;

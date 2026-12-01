@@ -10,12 +10,15 @@
  */
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 
 const pkg = require('../package.json');
 const store = require('../src/store');
 const { listPets, loadPet } = require('../src/pet-loader');
+const { isSafeDataDir } = require('../src/ipc-validation');
+const { runtimeName, findExistingRuntime, ensureRuntime } = require('../scripts/install-runtime');
 
 function printHelp() {
   console.log(`desktop-pets v${pkg.version}
@@ -23,17 +26,21 @@ Animated pixel pets that live on your desktop.
 
 Usage:
   desktop-pets run <pet...>   Launch one or more pets
+  desktop-pets stop           Stop all running pets cleanly
+  desktop-pets setup          Download and verify the desktop runtime for this OS
   desktop-pets list           List installed pet packs
   desktop-pets stats          Show saved stats
   desktop-pets reset <pet>    Reset a pet's hunger and happiness
+  desktop-pets uninstall      Stop all pets and remove Desktop Pets data/app from this system
   desktop-pets --help         Show this help
   desktop-pets --version      Print the version
 
 Examples:
   desktop-pets run cat
   desktop-pets run cat dog
+  npx desktop-pets run cat
 
-Install with: npm install -g github:Deepak-prajapati7/PETS
+Install with: npm install -g desktop-pets
 
 Pets keep running in the background. Right-click a pet for Feed, Sleep, Wake,
 Running, Playing, Jumping, Stats and Quit, or use the tray icon.
@@ -49,49 +56,105 @@ function fail(message, withHelp = false) {
   process.exitCode = 1;
 }
 
-// The packaged app ships the Neutralino runtime next to this file, so `run`
-// launches that binary instead of an Electron install.
-function runtimeName() {
-  switch (process.platform) {
-    case 'darwin':
-      return process.arch === 'arm64' ? 'neutralino-mac_arm64' : 'neutralino-mac_x64';
-    case 'win32':
-      return 'neutralino-win_x64.exe';
-    default:
-      return process.arch === 'arm64' ? 'neutralino-linux_arm64' : 'neutralino-linux_x64';
-  }
-}
-
-function resolveRuntime() {
+async function resolveRuntime() {
   const name = runtimeName();
-  const binary = path.join(__dirname, name);
-  if (!fs.existsSync(binary)) {
-    throw new Error(
-      `the bundled runtime ${name} is missing.\n` +
-        `The npm package does not ship platform binaries. Use an extracted release\n` +
-        `archive from the releases page, or in a checkout run \`npm run runtime\` once.`
-    );
-  }
-  return { binary, name };
+  const existing = findExistingRuntime(name);
+  if (existing) return { binary: existing, name };
+
+  console.log(`Runtime (${name}) not found locally; downloading verified Neutralino binary...`);
+  return ensureRuntime({ quiet: false });
 }
 
-// Neutralino has no single-instance guard of its own: a second `run` would add
-// a second controller (and a second tray), so check for the runtime first.
-function appIsRunning(name) {
+function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error && error.code === 'EPERM';
+  }
+}
+
+function listRuntimeProcesses(name) {
+  const results = [];
   try {
     if (process.platform === 'win32') {
-      const out = spawnSync('tasklist', ['/FI', `IMAGENAME eq ${name}`, '/NH'], {
-        encoding: 'utf8',
-      });
-      return String(out.stdout || '').toLowerCase().includes(name.toLowerCase());
+      const out = spawnSync(
+        'powershell',
+        [
+          '-NoProfile',
+          '-Command',
+          `Get-CimInstance Win32_Process -Filter "Name='${name}'" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress`,
+        ],
+        { encoding: 'utf8' }
+      );
+      if (out.status === 0 && out.stdout && out.stdout.trim()) {
+        const parsed = JSON.parse(out.stdout);
+        const list = Array.isArray(parsed) ? parsed : [parsed];
+        for (const item of list) {
+          if (item && Number.isInteger(item.ProcessId) && item.ProcessId !== process.pid) {
+            results.push({ pid: item.ProcessId, args: String(item.CommandLine || '') });
+          }
+        }
+      }
+      return results;
     }
-    return spawnSync('pgrep', ['-x', name]).status === 0;
+
+    const out = spawnSync('ps', ['-eo', 'pid=,args='], { encoding: 'utf8' });
+    if (out.status === 0 && out.stdout) {
+      for (const line of out.stdout.split('\n')) {
+        const match = /^\s*(\d+)\s+(\S+)(.*)$/.exec(line);
+        if (!match) continue;
+        const pid = Number(match[1]);
+        if (pid === process.pid) continue;
+        if (path.basename(match[2]) === name) {
+          results.push({ pid, args: `${match[2]}${match[3]}` });
+        }
+      }
+    }
   } catch {
-    return false;
+    /* process listing unavailable */
   }
+  return results;
 }
 
-function launch(names, petsById) {
+function isChildWindowArgs(args) {
+  return args.includes('--url=/resources/pet.html') || args.includes('--url=/resources/stats.html');
+}
+
+// Neutralino has no single-instance guard of its own: check for a live
+// controller (ignoring orphaned child windows from crashed/old sessions).
+function appIsRunning(name) {
+  const lockFile = path.join(store.getDataDir(), 'controller.lock');
+  try {
+    const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
+    if (lock && Number.isInteger(lock.pid) && isPidAlive(lock.pid)) {
+      return true;
+    }
+  } catch {
+    /* no valid lock file */
+  }
+
+  const procs = listRuntimeProcesses(name);
+  if (procs.some((proc) => !isChildWindowArgs(proc.args))) {
+    return true;
+  }
+
+  // No controller is running: terminate any orphaned pet/stats child windows
+  // left behind by an earlier crash so the new launch starts cleanly.
+  for (const proc of procs) {
+    if (isChildWindowArgs(proc.args)) {
+      try {
+        process.kill(proc.pid, 'SIGTERM');
+      } catch {
+        /* already gone */
+      }
+    }
+  }
+  return false;
+}
+
+async function launch(names, petsById) {
   const labels = names.map((name) => petsById.get(name).name).join(', ');
 
   // Test seam: `npm test` must not open real windows. Nothing sets this during
@@ -103,7 +166,7 @@ function launch(names, petsById) {
 
   let runtime;
   try {
-    runtime = resolveRuntime();
+    runtime = await resolveRuntime();
   } catch (error) {
     fail(error.message);
     return;
@@ -118,6 +181,10 @@ function launch(names, petsById) {
   const args = ['--load-dir-res', `--path=${appRoot}`];
   // Keep the app on the same data folder the CLI reads (DESKTOP_PETS_DATA_DIR).
   if (process.env.DESKTOP_PETS_DATA_DIR) {
+    if (!isSafeDataDir(process.env.DESKTOP_PETS_DATA_DIR)) {
+      fail('DESKTOP_PETS_DATA_DIR is invalid');
+      return;
+    }
     args.push(`--desktop-pets-data-dir=${path.resolve(process.env.DESKTOP_PETS_DATA_DIR)}`);
   }
 
@@ -147,7 +214,7 @@ function launch(names, petsById) {
   );
 }
 
-function commandRun(args) {
+async function commandRun(args) {
   const names = [...new Set(args.filter((arg) => !arg.startsWith('-')))];
   if (names.length === 0) {
     fail('"run" needs at least one pet, for example: desktop-pets run cat', true);
@@ -166,7 +233,197 @@ function commandRun(args) {
     return;
   }
 
-  launch(names, petsById);
+  await launch(names, petsById);
+}
+
+async function commandSetup(args) {
+  const force = args.includes('--force');
+  try {
+    const result = await ensureRuntime({ quiet: false, force });
+    const verb = result.downloaded ? 'Installed' : 'Verified';
+    console.log(`${verb} ${result.name} at ${result.binary}`);
+  } catch (error) {
+    fail(error.message);
+  }
+}
+
+function matchesDataDir(procArgs, dataDir, isCustomDir) {
+  const flag = `--desktop-pets-data-dir=${dataDir}`;
+  if (procArgs.includes(flag)) return true;
+  if (!isCustomDir && !procArgs.includes('--desktop-pets-data-dir=')) return true;
+  return false;
+}
+
+function collectTargetProcesses(dataDir, isCustomDir) {
+  const pids = new Set();
+  const lockFile = path.join(dataDir, 'controller.lock');
+  try {
+    const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
+    if (lock && Number.isInteger(lock.pid) && isPidAlive(lock.pid)) {
+      pids.add(lock.pid);
+    }
+  } catch {
+    /* no valid lock file */
+  }
+
+  const names = [runtimeName()];
+  if (process.platform === 'darwin' || process.platform === 'linux') names.push('desktop-pets');
+  if (process.platform === 'win32') names.push('Desktop Pets.exe');
+
+  for (const binName of names) {
+    for (const proc of listRuntimeProcesses(binName)) {
+      if (matchesDataDir(proc.args, dataDir, isCustomDir)) {
+        pids.add(proc.pid);
+      }
+    }
+  }
+  return [...pids];
+}
+
+async function stopAllRunning(dataDir = store.getDataDir()) {
+  const isCustomDir = Boolean(process.env.DESKTOP_PETS_DATA_DIR);
+  const controlFile = path.join(dataDir, 'control.jsonl');
+  const before = collectTargetProcesses(dataDir, isCustomDir);
+  if (before.length === 0) return 0;
+
+  if (fs.existsSync(dataDir)) {
+    try {
+      fs.appendFileSync(controlFile, `${JSON.stringify({ type: 'quit' })}\n`, 'utf8');
+      await new Promise((resolve) => setTimeout(resolve, 750));
+    } catch {
+      /* fall back to direct signal */
+    }
+  }
+
+  const remaining = collectTargetProcesses(dataDir, isCustomDir);
+  for (const pid of remaining) {
+    try {
+      if (process.platform === 'win32') {
+        spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+      } else {
+        process.kill(pid, 'SIGTERM');
+      }
+    } catch {
+      /* already exited */
+    }
+  }
+
+  if (process.platform !== 'win32' && remaining.length > 0) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    for (const pid of remaining) {
+      if (isPidAlive(pid)) {
+        try {
+          process.kill(pid, 'SIGKILL');
+        } catch {
+          /* already exited */
+        }
+      }
+    }
+  }
+  return before.length;
+}
+
+async function commandStop() {
+  if (process.env.DESKTOP_PETS_NO_LAUNCH === '1') {
+    console.log('Stopped desktop-pets.');
+    return;
+  }
+  const stopped = await stopAllRunning();
+  if (stopped === 0) {
+    console.log('desktop-pets is not running.');
+  } else {
+    console.log('Stopped desktop-pets.');
+  }
+}
+
+function isSafeToRemoveDir(target) {
+  const resolved = path.resolve(target);
+  const root = path.parse(resolved).root;
+  const home = path.resolve(os.homedir());
+  if (!resolved || resolved === root || resolved === home) return false;
+  if (!process.env.DESKTOP_PETS_DATA_DIR && path.basename(resolved) !== store.APP_NAME) return false;
+  return true;
+}
+
+function removeInstalledDesktopApps() {
+  const removed = [];
+  if (process.platform === 'darwin') {
+    for (const appPath of [
+      '/Applications/Desktop Pets.app',
+      path.join(os.homedir(), 'Applications', 'Desktop Pets.app'),
+    ]) {
+      if (fs.existsSync(appPath)) {
+        fs.rmSync(appPath, { recursive: true, force: true });
+        removed.push(appPath);
+      }
+    }
+  } else if (process.platform === 'win32') {
+    const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+    const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
+    const installDir = path.join(localApp, 'Programs', 'Desktop Pets');
+    const uninstaller = path.join(installDir, 'Uninstall.exe');
+    if (fs.existsSync(uninstaller)) {
+      spawnSync(uninstaller, ['/S'], { stdio: 'ignore' });
+      removed.push(installDir);
+    } else if (fs.existsSync(installDir)) {
+      fs.rmSync(installDir, { recursive: true, force: true });
+      removed.push(installDir);
+    }
+    for (const shortcut of [
+      path.join(os.homedir(), 'Desktop', 'Desktop Pets.lnk'),
+      path.join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Desktop Pets'),
+    ]) {
+      if (fs.existsSync(shortcut)) {
+        fs.rmSync(shortcut, { recursive: true, force: true });
+        removed.push(shortcut);
+      }
+    }
+  }
+  return removed;
+}
+
+async function commandUninstall() {
+  const dataDir = store.getDataDir();
+  const isCustomDir = Boolean(process.env.DESKTOP_PETS_DATA_DIR);
+
+  const stopped = process.env.DESKTOP_PETS_NO_LAUNCH === '1' ? 0 : await stopAllRunning(dataDir);
+  const removedItems = [];
+
+  if (fs.existsSync(dataDir)) {
+    if (!isSafeToRemoveDir(dataDir)) {
+      fail(`refusing to remove unsafe data directory: ${dataDir}`);
+      return;
+    }
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    removedItems.push(dataDir);
+  }
+
+  if (!isCustomDir) {
+    removedItems.push(...removeInstalledDesktopApps());
+    const legacyDir = store.legacyDataDir();
+    if (legacyDir !== dataDir && fs.existsSync(legacyDir) && path.basename(legacyDir) === store.LEGACY_APP_NAME) {
+      fs.rmSync(legacyDir, { recursive: true, force: true });
+      removedItems.push(legacyDir);
+    }
+    // Remove downloaded runtime binary inside a global npm install (leave source checkout bin/ intact if .git exists).
+    const appRoot = path.resolve(__dirname, '..');
+    const localBin = path.join(__dirname, runtimeName());
+    if (!fs.existsSync(path.join(appRoot, '.git')) && fs.existsSync(localBin)) {
+      fs.rmSync(localBin, { force: true });
+      removedItems.push(localBin);
+    }
+  }
+
+  if (stopped > 0) console.log('Stopped running desktop-pets processes.');
+  if (removedItems.length === 0) {
+    console.log('No desktop-pets data or installed app files were found.');
+  } else {
+    console.log('Removed:');
+    for (const item of removedItems) console.log(`  - ${item}`);
+  }
+  if (!isCustomDir) {
+    console.log('If installed globally via npm, also run: npm uninstall -g desktop-pets');
+  }
 }
 
 function commandList() {
@@ -248,7 +505,7 @@ function commandReset(args) {
   console.log('If this pet is currently running, restart it to use the reset stats.');
 }
 
-function main() {
+async function main() {
   const args = process.argv.slice(2);
   const command = args[0];
 
@@ -275,7 +532,13 @@ function main() {
 
   switch (command) {
     case 'run':
-      commandRun(args.slice(1));
+      await commandRun(args.slice(1));
+      break;
+    case 'stop':
+      await commandStop();
+      break;
+    case 'setup':
+      await commandSetup(args.slice(1));
       break;
     case 'list':
       commandList();
@@ -286,9 +549,14 @@ function main() {
     case 'reset':
       commandReset(args.slice(1));
       break;
+    case 'uninstall':
+      await commandUninstall();
+      break;
     default:
       fail(`unknown command "${command}"`, true);
   }
 }
 
-main();
+main().catch((error) => {
+  fail(error && error.message ? error.message : String(error));
+});

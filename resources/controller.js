@@ -12,26 +12,36 @@
  */
 
 (async function () {
-  // `desktop-pets --data-dir <folder>` (and DESKTOP_PETS_DATA_DIR, which the
-  // CLI turns into this argument) overrides Neutralino's default data folder.
+  function isValidDataDir(value) {
+    return (
+      typeof value === 'string' &&
+      value.trim() !== '' &&
+      !value.includes('\0') &&
+      !/[\r\n]/.test(value)
+    );
+  }
+
   function dataDirFromArgs(args) {
     for (const arg of Array.isArray(args) ? args : []) {
       const match = /^--desktop-pets-data-dir=(.+)$/.exec(arg);
-      if (match) return match[1];
+      if (match && isValidDataDir(match[1])) return match[1];
     }
     return '';
   }
 
   const DATA_DIR =
     dataDirFromArgs(window.NL_ARGS) ||
-    (typeof NL_DATAPATH === 'string' && NL_DATAPATH) ||
+    (typeof NL_DATAPATH === 'string' && isValidDataDir(NL_DATAPATH) && NL_DATAPATH) ||
     `${NL_PATH}/data`;
   const IPC_FILE = `${DATA_DIR}/ipc.json`;
   const INIT_FILE = `${DATA_DIR}/init.json`;
   const STATE_FILE = `${DATA_DIR}/state.json`;
   const RUNNING_FILE = `${DATA_DIR}/running.json`;
-  const APP_PATH = NL_PATH;
-  const PETS_DIR = `${APP_PATH}/pets`;
+  const LOCK_FILE = `${DATA_DIR}/controller.lock`;
+  const CONTROL_FILE = `${DATA_DIR}/control.jsonl`;
+  let APP_PATH = NL_PATH;
+  let PETS_DIR = `${APP_PATH}/pets`;
+  let ASSETS_DIR = `${APP_PATH}/assets`;
 
   const BEHAVIOR_INTERVAL_MS = 40;
   const INBOX_INTERVAL_MS = 60;
@@ -48,8 +58,7 @@
     'Stretch your legs!',
     'Look away from the screen for a minute.',
   ];
-  const STATS_SIZE = { width: 288, height: 152 };
-  const SAFE_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+  const STATS_SIZE = { width: 304, height: 172 };
   // Neutralino's macOS tray implementation segfaults the process when
   // os.setTray() is called a second time, so on Darwin the menu is built once
   // and left alone; elsewhere it is rebuilt whenever the running set changes.
@@ -59,6 +68,7 @@
   await Neutralino.init();
 
   const DEBUG = (await Neutralino.os.getEnv('DESKTOP_PETS_DEBUG')) === '1';
+  const SMOKE = (await Neutralino.os.getEnv('DESKTOP_PETS_SMOKE')) === '1';
   const dbg = async (...args) => {
     if (!DEBUG) return;
     try {
@@ -67,9 +77,10 @@
       /* logging is best effort */
     }
   };
-  await dbg('init ok, data dir', DATA_DIR, 'app path', APP_PATH);
-  if (DEBUG) setInterval(() => dbg(`hb ${new Date().toISOString()}`), 1000);
+  await dbg('init ok');
 
+  const { isSafeId, isCoordinate, isSafeControllerEvent } =
+    await PetsModules.loadModule('/src/ipc-validation.js');
   const { PetEngine, createStats, applyOfflineDecay, clamp, round1 } =
     await PetsModules.loadModule('/src/pet-engine.js');
   await dbg('engine loaded');
@@ -107,6 +118,94 @@
   // Filesystem helpers
   // -------------------------------------------------------------------------
 
+  async function resolveAppPaths() {
+    for (const candidate of [NL_PATH, `${NL_PATH}/../Resources`]) {
+      try {
+        const stats = await Neutralino.filesystem.getStats(`${candidate}/pets`);
+        if (stats && stats.isDirectory) {
+          APP_PATH = candidate;
+          PETS_DIR = `${candidate}/pets`;
+          ASSETS_DIR = `${candidate}/assets`;
+          return;
+        }
+      } catch {
+        /* try next candidate */
+      }
+    }
+  }
+
+  async function isControllerPidAlive(pid) {
+    if (typeof pid !== 'number' || !Number.isInteger(pid) || pid <= 0 || pid > 100000000) {
+      return false;
+    }
+    try {
+      if (NL_OS === 'Windows') {
+        const res = await Neutralino.os.execCommand(`tasklist /FI "PID eq ${pid}" /NH`);
+        const out = String((res && res.stdOut) || '').toLowerCase();
+        return out.includes(String(pid)) && (out.includes('desktop-pets') || out.includes('neutralino'));
+      }
+      const res = await Neutralino.os.execCommand(`ps -p ${pid} -o comm=`);
+      const out = String((res && res.stdOut) || '').trim().toLowerCase();
+      return Boolean(res && res.exitCode === 0 && out);
+    } catch {
+      return false;
+    }
+  }
+
+  async function acquireSingleInstanceLock() {
+    let myPid = 0;
+    try {
+      if (typeof Neutralino.app.getProcessId === 'function') {
+        myPid = await Neutralino.app.getProcessId();
+      }
+    } catch {
+      myPid = 0;
+    }
+
+    const existing = await readJsonFile(LOCK_FILE);
+    if (existing && typeof existing.pid === 'number' && existing.pid !== myPid) {
+      const alive = await isControllerPidAlive(existing.pid);
+      if (alive) {
+        try {
+          await Neutralino.filesystem.appendFile(
+            CONTROL_FILE,
+            `${JSON.stringify({ type: 'show-pets' })}\n`
+          );
+        } catch {
+          /* best-effort focus signal */
+        }
+        return false;
+      }
+    }
+
+    const token = `${myPid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    await writeJsonFile(LOCK_FILE, { pid: myPid, token, startedAt: Date.now() });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    const check = await readJsonFile(LOCK_FILE);
+    if (check && check.token && check.token !== token) {
+      return false;
+    }
+    return true;
+  }
+
+  async function releaseSingleInstanceLock() {
+    try {
+      await Neutralino.filesystem.remove(LOCK_FILE);
+    } catch {
+      /* already gone */
+    }
+    try {
+      await Neutralino.filesystem.remove(CONTROL_FILE);
+    } catch {
+      /* already gone */
+    }
+  }
+
+  function fileLabel(file) {
+    const parts = String(file || '').split(/[\\/]/);
+    return parts[parts.length - 1] || 'file';
+  }
+
   async function ensureDataDir() {
     try {
       await Neutralino.filesystem.createDirectory(DATA_DIR);
@@ -116,10 +215,17 @@
   }
 
   async function readJsonFile(file) {
+    let text;
     try {
-      const text = await Neutralino.filesystem.readFile(file);
-      return text ? JSON.parse(text) : null;
+      text = await Neutralino.filesystem.readFile(file);
     } catch {
+      return null;
+    }
+    if (!text) return null;
+    try {
+      return JSON.parse(text);
+    } catch (error) {
+      console.warn(`[desktop-pets] invalid JSON in ${fileLabel(file)}: ${error && error.message}`);
       return null;
     }
   }
@@ -128,7 +234,7 @@
     try {
       await Neutralino.filesystem.writeFile(file, JSON.stringify(value));
     } catch (error) {
-      console.warn(`[desktop-pets] could not write ${file}: ${error && error.message}`);
+      console.warn(`[desktop-pets] could not write ${fileLabel(file)}: ${error && error.message}`);
     }
   }
 
@@ -140,20 +246,73 @@
       return [];
     }
     return listing
-      .filter((item) => (item.type === undefined || item.type === 'DIRECTORY'))
-      .map((item) => item.entry || String(item.path || '').split('/').pop())
-      .filter((name) => SAFE_ID.test(name))
+      .filter((item) => item.type === undefined || item.type === 'DIRECTORY')
+      .map((item) => item.entry || String(item.path || '').split(/[\\/]/).pop())
+      .filter((name) => isSafeId(name))
       .sort((a, b) => a.localeCompare(b));
   }
 
+  function readPngHeaderSize(buffer) {
+    const bytes = new Uint8Array(buffer);
+    if (bytes.length < 24) throw new Error('file is too short to be a PNG');
+    const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+    for (let i = 0; i < sig.length; i += 1) {
+      if (bytes[i] !== sig[i]) throw new Error('not a PNG file');
+    }
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return {
+      width: view.getUint32(16, false),
+      height: view.getUint32(20, false),
+    };
+  }
+
   async function loadPetPack(id) {
+    if (!isSafeId(id)) {
+      throw new Error(`invalid pet name "${String(id)}"`);
+    }
+    const configPath = `${PETS_DIR}/${id}/pet.json`;
     let raw;
     try {
-      raw = JSON.parse(await Neutralino.filesystem.readFile(`${PETS_DIR}/${id}/pet.json`));
+      const cfgStats = await Neutralino.filesystem.getStats(configPath);
+      if (!cfgStats.isFile || cfgStats.size > loader.LIMITS.configBytes) {
+        throw new Error('pet.json is missing or too large');
+      }
+      raw = JSON.parse(await Neutralino.filesystem.readFile(configPath));
     } catch (error) {
       throw new Error(`could not read pets/${id}/pet.json: ${error && error.message}`);
     }
     const pet = loader.validatePet(raw, { id });
+    let totalBytes = 0;
+    for (const [state, anim] of Object.entries(pet.animations)) {
+      const sheetPath = `${PETS_DIR}/${id}/${anim.file}`;
+      let stats;
+      try {
+        stats = await Neutralino.filesystem.getStats(sheetPath);
+      } catch {
+        throw new Error(`animations.${state}.file is missing: ${anim.file}`);
+      }
+      if (!stats.isFile || stats.size === 0) {
+        throw new Error(`animations.${state}.file is empty: ${anim.file}`);
+      }
+      if (stats.size > loader.LIMITS.sheetBytes) {
+        throw new Error(`animations.${state}.file exceeds size limit`);
+      }
+      totalBytes += stats.size;
+      if (totalBytes > loader.LIMITS.packBytes) {
+        throw new Error('pet pack exceeds total sprite size limit');
+      }
+      const header = await Neutralino.filesystem.readBinaryFile(sheetPath, { pos: 0, size: 24 });
+      const size = readPngHeaderSize(header);
+      const expectedWidth = pet.frameWidth * anim.frames;
+      if (size.width !== expectedWidth || size.height !== pet.frameHeight) {
+        throw new Error(
+          `animations.${state}.file is ${size.width}x${size.height}, expected ${expectedWidth}x${pet.frameHeight}`
+        );
+      }
+      if (size.width * size.height > loader.LIMITS.sheetPixels) {
+        throw new Error(`animations.${state}.file exceeds pixel limit`);
+      }
+    }
     pet.directory = `${PETS_DIR}/${id}`;
     return pet;
   }
@@ -174,10 +333,30 @@
   }
 
   async function readState() {
-    const raw = await readJsonFile(STATE_FILE);
+    let raw = null;
+    let text = '';
+    try {
+      text = await Neutralino.filesystem.readFile(STATE_FILE);
+    } catch {
+      text = '';
+    }
+    if (text) {
+      try {
+        raw = JSON.parse(text);
+      } catch (error) {
+        const backup = `${STATE_FILE}.corrupt-${Date.now()}`;
+        try {
+          await Neutralino.filesystem.move(STATE_FILE, backup);
+          console.warn('[desktop-pets] state.json was invalid; backed it up before resetting');
+        } catch {
+          console.warn(`[desktop-pets] state.json was invalid: ${error && error.message}`);
+        }
+      }
+    }
     const pets = {};
-    if (raw && raw.pets && typeof raw.pets === 'object') {
+    if (raw && raw.pets && typeof raw.pets === 'object' && !Array.isArray(raw.pets)) {
       for (const [name, entry] of Object.entries(raw.pets)) {
+        if (!Object.hasOwn(raw.pets, name) || !isSafeId(name)) continue;
         const normalized = normalizeEntry(entry);
         if (normalized) pets[name] = normalized;
       }
@@ -185,14 +364,32 @@
     return { version: 1, pets };
   }
 
+  let savePromise = null;
+  let saveQueued = false;
+
   async function saveAllPets() {
     if (entries.size === 0) return;
-    const state = await readState();
-    const now = Date.now();
-    for (const entry of entries.values()) {
-      state.pets[entry.name] = entry.engine.getSaveData(now);
+    if (savePromise) {
+      saveQueued = true;
+      await savePromise;
+      return;
     }
-    await writeJsonFile(STATE_FILE, state);
+    savePromise = (async () => {
+      do {
+        saveQueued = false;
+        const state = await readState();
+        const now = Date.now();
+        for (const entry of entries.values()) {
+          state.pets[entry.name] = entry.engine.getSaveData(now);
+        }
+        await writeJsonFile(STATE_FILE, state);
+      } while (saveQueued);
+    })();
+    try {
+      await savePromise;
+    } finally {
+      savePromise = null;
+    }
   }
 
   async function rememberRunning() {
@@ -253,7 +450,7 @@
       }
       pets[name] = { closing: true, visible: false, seq: -1, name };
     }
-    const document = { pets, beat };
+    const document = { pets, beat, quitting };
     const text = JSON.stringify(document);
     if (!force && text === lastIpcJson) return;
     lastIpcJson = text;
@@ -270,7 +467,7 @@
 
     for (const rawName of names) {
       const name = String(rawName || '').trim();
-      if (!name || entries.has(name)) continue;
+      if (!isSafeId(name) || entries.has(name)) continue;
       closingPets.delete(name);
 
       let pet;
@@ -282,7 +479,7 @@
       }
 
       const windowSize = loader.getWindowSize(pet);
-      const saved = state.pets[name];
+      const saved = Object.hasOwn(state.pets, name) ? state.pets[name] : null;
       let stats = createStats();
       if (saved) stats = applyOfflineDecay(saved, Math.max(0, Date.now() - saved.updatedAt));
 
@@ -301,11 +498,16 @@
         ready: false,
       };
       entries.set(name, entry);
-      added += 1;
 
       await publishInit();
       await dbg('created init.json for', name);
-      await createPetWindow(entry);
+      const created = await createPetWindow(entry);
+      if (!created) {
+        entries.delete(name);
+        await publishInit();
+        continue;
+      }
+      added += 1;
       await dbg('returned from createWindow for', name);
     }
 
@@ -358,10 +560,12 @@
       });
       log(`${entry.pet.name} window created`);
       await dbg('window created for', entry.name);
+      return true;
     } catch (error) {
-      smokeErrors.push(`window create failed: ${error && error.message}`);
+      if (SMOKE) smokeErrors.push(`window create failed: ${error && error.message}`);
       console.error('[desktop-pets] could not create window:', error && error.message);
       await dbg('window create failed', String(error && error.message));
+      return false;
     }
   }
 
@@ -396,25 +600,33 @@
   // Simulation loop
   // -------------------------------------------------------------------------
 
-  setInterval(async () => {
-    if (entries.size === 0) return;
-    const now = Date.now();
-    beat += 1;
+  let tickInFlight = false;
+  const simulationTimer = setInterval(async () => {
+    if (quitting || tickInFlight || entries.size === 0) return;
+    tickInFlight = true;
+    try {
+      const now = Date.now();
+      beat += 1;
 
-    const rects = new Map();
-    for (const entry of entries.values()) rects.set(entry.name, entry.engine.getSpriteRect());
+      const rects = new Map();
+      for (const entry of entries.values()) rects.set(entry.name, entry.engine.getSpriteRect());
 
-    for (const entry of entries.values()) {
-      const obstacles = [];
-      for (const [name, rect] of rects) if (name !== entry.name) obstacles.push(rect);
-      entry.engine.setObstacles(obstacles);
+      for (const entry of entries.values()) {
+        const obstacles = [];
+        for (const [name, rect] of rects) if (name !== entry.name) obstacles.push(rect);
+        entry.engine.setObstacles(obstacles);
 
-      const snapshot = entry.engine.tick(now);
-      entry.snapshot = snapshot;
-      entry.seq += 1;
+        const snapshot = entry.engine.tick(now);
+        entry.snapshot = snapshot;
+        entry.seq += 1;
+      }
+
+      await publishIpc();
+    } catch (error) {
+      console.warn('[desktop-pets] simulation tick error:', error && error.message);
+    } finally {
+      tickInFlight = false;
     }
-
-    await publishIpc();
   }, BEHAVIOR_INTERVAL_MS);
 
   // -------------------------------------------------------------------------
@@ -422,6 +634,7 @@
   // -------------------------------------------------------------------------
 
   async function flushInbox(name) {
+    if (!isSafeId(name)) return;
     const file = `${DATA_DIR}/inbox-${name}.jsonl`;
     let text;
     try {
@@ -451,7 +664,7 @@
 
   async function handleEvent(name, event) {
     const entry = entries.get(name);
-    if (!entry || !event || typeof event.type !== 'string') return;
+    if (!entry || entry.closing || !isSafeControllerEvent(event)) return;
     const now = Date.now();
 
     switch (event.type) {
@@ -484,7 +697,9 @@
         entry.engine.pickUp(now);
         break;
       case 'drag-move':
-        entry.engine.setPosition(Number(event.x), Number(event.y));
+        if (isCoordinate(event.x) && isCoordinate(event.y)) {
+          entry.engine.setPosition(event.x, event.y);
+        }
         break;
       case 'drag-end':
         entry.engine.drop(now);
@@ -493,7 +708,9 @@
         entry.engine.grabBall(now);
         break;
       case 'ball-move':
-        entry.engine.moveBall(Number(event.x), Number(event.y));
+        if (isCoordinate(event.x) && isCoordinate(event.y)) {
+          entry.engine.moveBall(event.x, event.y);
+        }
         break;
       case 'ball-release':
         entry.engine.releaseBall();
@@ -511,18 +728,65 @@
         await quitApp();
         break;
       case 'snapshot-done':
-        smokeErrors.push(`snapshot ok ${event.path}`);
+        if (SMOKE && typeof event.path === 'string') {
+          smokeErrors.push(`snapshot ok ${event.path}`);
+        }
         break;
       case 'snapshot-failed':
-        smokeErrors.push(`snapshot failed ${event.path}: ${event.message}`);
+        if (SMOKE && typeof event.path === 'string') {
+          smokeErrors.push(`snapshot failed ${event.path}: ${event.message}`);
+        }
         break;
       default:
         break;
     }
   }
 
-  setInterval(() => {
-    for (const name of entries.keys()) flushInbox(name).catch(() => {});
+  async function flushControl() {
+    let text;
+    try {
+      text = await Neutralino.filesystem.readFile(CONTROL_FILE);
+    } catch {
+      return;
+    }
+    if (!text || !text.trim()) return;
+    try {
+      await Neutralino.filesystem.writeFile(CONTROL_FILE, '');
+    } catch {
+      /* next pass will drain */
+    }
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue;
+      let event;
+      try {
+        event = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (event && event.type === 'quit') {
+        await quitApp();
+        return;
+      }
+      if (event && event.type === 'show-pets' && hidden) {
+        await togglePets();
+      }
+    }
+  }
+
+  let inboxInFlight = false;
+  const inboxTimer = setInterval(async () => {
+    if (quitting || inboxInFlight) return;
+    inboxInFlight = true;
+    try {
+      await flushControl();
+      for (const name of [...entries.keys()]) {
+        await flushInbox(name);
+      }
+    } catch (error) {
+      console.warn('[desktop-pets] inbox poll error:', error && error.message);
+    } finally {
+      inboxInFlight = false;
+    }
   }, INBOX_INTERVAL_MS);
 
   // -------------------------------------------------------------------------
@@ -559,11 +823,11 @@
       }
     }
 
-    items.push({ text: '-' }, { id: 'quit', text: 'Quit' });
+    items.push({ text: '-' }, { id: 'quit', text: 'Quit Desktop Pets' });
 
     try {
       await Neutralino.os.setTray({
-        icon: `${APP_PATH}/assets/tray-icon.png`,
+        icon: `${ASSETS_DIR}/tray-icon.png`,
         menuItems: items,
       });
       traySetOnce = true;
@@ -640,9 +904,7 @@
       )
     );
 
-    const existing = statsWindows.get(entry.name);
-    if (existing) return;
-
+    statsWindows.set(entry.name, true);
     try {
       await Neutralino.window.create(`/resources/stats.html?wid=${encodeURIComponent(entry.name)}`, {
         width: STATS_SIZE.width,
@@ -653,12 +915,12 @@
         alwaysOnTop: true,
         maximizable: false,
         minimizable: false,
-        exitProcessOnClose: true,
+        exitProcessOnClose: false,
         hidden: false,
         processArgs: `--desktop-pets-data-dir=${DATA_DIR}`,
       });
-      statsWindows.set(entry.name, true);
     } catch (error) {
+      statsWindows.delete(entry.name);
       console.warn('[desktop-pets] could not open stats:', error && error.message);
     }
   }
@@ -667,8 +929,8 @@
   // Break reminders (activity based: Neutralino exposes no system idle time)
   // -------------------------------------------------------------------------
 
-  setInterval(() => {
-    if (entries.size === 0 || hidden) return;
+  const breakTimer = setInterval(() => {
+    if (quitting || entries.size === 0 || hidden) return;
     const now = Date.now();
     if (now - lastActivityAt >= BREAK.idleResetMs) {
       continuousSince = null;
@@ -691,29 +953,52 @@
   // Quit
   // -------------------------------------------------------------------------
 
+  const saveTimer = setInterval(() => {
+    if (!quitting) {
+      saveAllPets().catch((error) => {
+        console.warn('[desktop-pets] auto-save failed:', error && error.message);
+      });
+    }
+  }, SAVE_INTERVAL_MS);
+
+  function clearTimers() {
+    clearInterval(simulationTimer);
+    clearInterval(inboxTimer);
+    clearInterval(breakTimer);
+    clearInterval(saveTimer);
+  }
+
   async function quitApp() {
     if (quitting) return;
     quitting = true;
+    hidden = false;
+    clearTimers();
     for (const entry of entries.values()) entry.closing = true;
+    await rememberRunning();
     await saveAllPets();
-    await writeJsonFile(RUNNING_FILE, { pets: [] });
     await publishIpc(true);
-    setTimeout(() => Neutralino.app.exit(0), 350);
+    setTimeout(async () => {
+      await releaseSingleInstanceLock();
+      Neutralino.app.exit(0);
+    }, 650);
   }
 
   Neutralino.events.on('windowClose', () => {
     quitApp();
   });
 
-  setInterval(() => {
-    if (!quitting) saveAllPets().catch(() => {});
-  }, SAVE_INTERVAL_MS);
-
   // -------------------------------------------------------------------------
   // Boot
   // -------------------------------------------------------------------------
 
   await ensureDataDir();
+  await resolveAppPaths();
+  if (!(await acquireSingleInstanceLock())) {
+    clearTimers();
+    await dbg('another controller instance is already running');
+    Neutralino.app.exit(0);
+    return;
+  }
   await dbg('data dir ready');
   // On macOS this has to be the only setTray() call, so it waits until the
   // launch pets are known and the menu can include their Remove entries.
@@ -761,7 +1046,7 @@
   await dbg('pets started', JSON.stringify([...entries.keys()]));
   log(`running: ${[...entries.keys()].join(', ')}`);
 
-  if (await Neutralino.os.getEnv('DESKTOP_PETS_SMOKE')) {
+  if (SMOKE) {
     runSmoke().catch((error) => console.error('[smoke] failed:', error && error.message));
   }
 
@@ -837,11 +1122,19 @@
     }
   }
 })().catch(async (error) => {
-  const message = (error && (error.stack || error.message)) || String(error);
+  const message = (error && error.message) || String(error);
   console.error('[desktop-pets] controller failed:', message);
   try {
+    let customDir = '';
+    for (const arg of Array.isArray(window.NL_ARGS) ? window.NL_ARGS : []) {
+      const match = /^--desktop-pets-data-dir=(.+)$/.exec(arg);
+      if (match && !match[1].includes('\0')) {
+        customDir = match[1];
+        break;
+      }
+    }
     const dataDir =
-      (typeof NL_DATAPATH === 'string' && NL_DATAPATH) || `${NL_PATH}/data`;
+      customDir || (typeof NL_DATAPATH === 'string' && NL_DATAPATH) || `${NL_PATH}/data`;
     await Neutralino.filesystem.appendFile(`${dataDir}/error.log`, `${message}\n`);
   } catch {
     /* nowhere left to report */

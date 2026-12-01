@@ -22,7 +22,7 @@ const CHECK = process.argv.includes('--check');
 const TARGETS = ['bin', 'src', 'scripts', 'test', 'resources', 'pets', '.github', 'docs'];
 const ROOT_FILES = ['README.md', 'CONTRIBUTING.md', 'SECURITY.md', 'CODE_OF_CONDUCT.md', 'LICENSE', '.gitignore'];
 const EXTENSIONS = new Set(['.js', '.json', '.md', '.css', '.html', '.yml', '.yaml']);
-const SKIP_DIRS = new Set(['node_modules', 'dist', '.git', '.tmp', '.freebuff']);
+const SKIP_DIRS = new Set(['node_modules', 'dist', 'releases', '.git', '.tmp', '.freebuff']);
 // Vendored, minified build of the Neutralino client.
 const SKIP_FILES = new Set(['resources/js/neutralino.js', 'package-lock.json']);
 

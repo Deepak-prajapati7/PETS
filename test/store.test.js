@@ -200,3 +200,24 @@ test('corrupt state backups are capped instead of piling up', () => {
   const backups = fs.readdirSync(tempDir).filter((name) => name.startsWith('state.json.corrupt-'));
   assert.equal(backups.length, store.MAX_CORRUPT_BACKUPS);
 });
+
+test('unsafe pet ids and invalid data directories are rejected by store', () => {
+  const file = path.join(tempDir, 'state.json');
+  fs.writeFileSync(
+    file,
+    '{"version":1,"pets":{"__proto__":{"hunger":10,"happiness":10},"constructor":{"hunger":10,"happiness":10},"../evil":{"hunger":10,"happiness":10},"cat":{"hunger":88,"happiness":77,"updatedAt":100}}}'
+  );
+
+  const loaded = store.loadState();
+  assert.deepEqual(Object.keys(loaded.pets), ['cat']);
+  assert.equal(Object.getPrototypeOf(loaded.pets), Object.prototype);
+
+  assert.throws(() => store.savePetState('__proto__', { hunger: 50, happiness: 50 }), /invalid pet name/);
+  assert.throws(() => store.savePetState('../cat', { hunger: 50, happiness: 50 }), /invalid pet name/);
+  assert.throws(() => store.resetPetState('constructor'), /invalid pet name/);
+  assert.throws(() => store.configure('/tmp/bad\0dir'), /invalid data directory/);
+  assert.throws(
+    () => store.defaultDataDir('linux', { DESKTOP_PETS_DATA_DIR: '/tmp/bad\0dir' }, '/home/example'),
+    /invalid DESKTOP_PETS_DATA_DIR/
+  );
+});

@@ -21,7 +21,10 @@ const LAUNCH_DIR = path.join(ROOT, '.tmp', 'launch');
 const SHARED = [
   'neutralino.config.json',
   'package.json',
+  'LICENSE',
+  'ARTWORK-LICENSE.md',
   'bin/cli.js',
+  'scripts/install-runtime.js',
   'resources',
   'src',
   'pets',
@@ -138,8 +141,12 @@ function main() {
   const targets = parseTargets(process.argv.slice(2));
   fs.mkdirSync(DIST, { recursive: true });
   console.log(`Building ${targets.length} archive(s) in dist/`);
-  const total = targets.map(build).reduce((sum, n) => sum + n, 0);
-  console.log(`Total compressed: ${formatSize(total)}`);
+  try {
+    const total = targets.map(build).reduce((sum, n) => sum + n, 0);
+    console.log(`Total compressed: ${formatSize(total)}`);
+  } finally {
+    fs.rmSync(LAUNCH_DIR, { recursive: true, force: true });
+  }
 }
 
 try {

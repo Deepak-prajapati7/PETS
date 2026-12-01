@@ -23,7 +23,7 @@ const vm = require('node:vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const SOURCE_DIRS = ['bin', 'src', 'scripts', 'test', 'resources'];
-const SKIP_DIRS = new Set(['node_modules', 'dist', '.git', '.tmp', '.freebuff']);
+const SKIP_DIRS = new Set(['node_modules', 'dist', 'releases', '.git', '.tmp', '.freebuff']);
 // Vendored code and the CommonJS shim for Neutralino's webview.
 const ALLOWLIST = new Set([
   // Vendored minified client from the Neutralino release.
@@ -31,6 +31,9 @@ const ALLOWLIST = new Set([
   // Loads src/*.js CommonJS modules inside the Neutralino webview, which has
   // neither require() nor Node built-ins. CSP allows it explicitly.
   'resources/js/modules.js',
+  // Installer script downloads and SHA-256-verifies the Neutralino binary for npm installs;
+  // it is never loaded by the desktop app itself.
+  'scripts/install-runtime.js',
   // This file contains the patterns it looks for.
   'scripts/lint.js',
 ]);
@@ -78,7 +81,7 @@ function check(file) {
   const lines = source.split('\n');
   lines.forEach((line, index) => {
     const lineNumber = index + 1;
-    const code = line.replace(/\/\/.*$/, '');
+    const code = line.replace(/(^|[^:])\/\/.*$/, '$1');
     if (/(^|[^\w.$])debugger\s*;/.test(code)) {
       problems.push(`${name}:${lineNumber}: debugger statement`);
     }

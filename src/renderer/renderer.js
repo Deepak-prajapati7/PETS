@@ -26,6 +26,9 @@ let lastFrame = -1;
 let lastDrawnAnimation = null;
 let ballDragging = false;
 let lastLeft = null;
+let lastSleeping = null;
+let lastDragging = null;
+let lastBubbleText = null;
 let lastFoodKey = '';
 let lastBallKey = '';
 let frameTimer = null;
@@ -126,7 +129,9 @@ function scheduleFrame() {
   if (!latestSnapshot || !pet || document.hidden) return;
 
   const definition = pet.animations[currentState] || pet.animations.idle;
-  if (!definition) return;
+  if (!definition || !Number.isFinite(definition.fps) || definition.fps <= 0 || !definition.frames) {
+    return;
+  }
 
   const frameMs = 1000 / definition.fps;
   const elapsed = Math.max(0, performance.now() - animationStartedAt);
@@ -211,17 +216,27 @@ function applySnapshot(snapshot) {
     petLayer.style.left = `${snapshot.innerX}px`;
     lastLeft = snapshot.innerX;
   }
-  petLayer.classList.toggle('sleeping', Boolean(snapshot.sleeping));
-  petLayer.classList.toggle('dragging', Boolean(snapshot.dragging));
+  const isSleeping = Boolean(snapshot.sleeping);
+  if (isSleeping !== lastSleeping) {
+    petLayer.classList.toggle('sleeping', isSleeping);
+    lastSleeping = isSleeping;
+  }
+  const isDragging = Boolean(snapshot.dragging);
+  if (isDragging !== lastDragging) {
+    petLayer.classList.toggle('dragging', isDragging);
+    lastDragging = isDragging;
+  }
 
-  if (snapshot.bubble && snapshot.bubble.text) {
-    if (bubble.textContent !== snapshot.bubble.text) {
-      bubble.textContent = snapshot.bubble.text;
+  const nextBubble = snapshot.bubble && snapshot.bubble.text ? snapshot.bubble.text : '';
+  if (nextBubble !== lastBubbleText) {
+    lastBubbleText = nextBubble;
+    if (nextBubble) {
+      bubble.textContent = nextBubble;
+      bubble.classList.add('show');
+      bubble.classList.remove('error');
+    } else {
+      bubble.classList.remove('show');
     }
-    bubble.classList.add('show');
-    bubble.classList.remove('error');
-  } else {
-    bubble.classList.remove('show');
   }
 
   if (snapshot.food) {
@@ -298,7 +313,7 @@ function wireInteractions() {
     const distance = Math.hypot(event.screenX - press.screenX, event.screenY - press.screenY);
     if (distance > 4) {
       press.dragged = true;
-      api.action({ type: 'drag-start' });
+      api.action({ type: 'drag-start' }).catch(() => {});
     }
   });
 
@@ -308,14 +323,17 @@ function wireInteractions() {
     press = null;
 
     if (wasDragged) {
-      api.action({ type: 'drag-end' });
+      api.action({ type: 'drag-end' }).catch(() => {});
       return;
     }
     if (cancelled) return;
 
-    api.action({ type: 'pet' }).then((result) => {
-      if (result && result.hearts) spawnHearts();
-    });
+    api
+      .action({ type: 'pet' })
+      .then((result) => {
+        if (result && result.hearts) spawnHearts();
+      })
+      .catch(() => {});
   };
 
   sprite.addEventListener('pointerup', () => finishPress(false));
@@ -327,7 +345,7 @@ function wireInteractions() {
   window.addEventListener('blur', () => {
     if (press && press.dragged) {
       press = null;
-      api.action({ type: 'drag-end' });
+      api.action({ type: 'drag-end' }).catch(() => {});
     }
   });
 
@@ -336,12 +354,13 @@ function wireInteractions() {
   // is one of the menu actions.
   petLayer.addEventListener('contextmenu', (event) => {
     event.preventDefault();
-    api.action({ type: 'context-menu' });
+    event.stopPropagation();
+    api.action({ type: 'context-menu' }).catch(() => {});
   });
   // Fallback for platforms where the pet layer is not the event target.
   window.addEventListener('contextmenu', (event) => {
     event.preventDefault();
-    api.action({ type: 'context-menu' });
+    api.action({ type: 'context-menu' }).catch(() => {});
   });
 
   // The ball is a separate draggable object during play.
@@ -356,7 +375,7 @@ function wireInteractions() {
     } catch {
       /* ignore */
     }
-    api.action({ type: 'ball-grab' });
+    api.action({ type: 'ball-grab' }).catch(() => {});
   });
 
   ball.addEventListener('pointermove', (event) => {
@@ -379,6 +398,9 @@ function wireInteractions() {
 }
 
 function spawnHearts() {
+  while (hearts.childElementCount >= 12 && hearts.firstElementChild) {
+    hearts.firstElementChild.remove();
+  }
   for (let i = 0; i < 3; i += 1) {
     const heart = document.createElement('span');
     heart.className = 'heart';
@@ -387,7 +409,9 @@ function spawnHearts() {
     heart.style.animationDelay = `${i * 80}ms`;
     heart.style.setProperty('--drift', `${Math.round(Math.random() * 26 - 13)}px`);
     hearts.appendChild(heart);
-    heart.addEventListener('animationend', () => heart.remove());
+    const cleanup = () => heart.remove();
+    heart.addEventListener('animationend', cleanup, { once: true });
+    setTimeout(cleanup, 1200 + i * 80);
   }
 }
 

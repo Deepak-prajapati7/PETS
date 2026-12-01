@@ -11,25 +11,31 @@
  */
 
 (function () {
+  const V = window.DesktopPetsValidation;
   const params = new URLSearchParams(location.search);
-  const WID = params.get('wid') || 'pet';
+  const rawWid = params.get('wid');
+  const WID = V && V.isSafeId(rawWid) ? rawWid : null;
+
   function dataDirFromArgs(args) {
     for (const arg of Array.isArray(args) ? args : []) {
       const match = /^--desktop-pets-data-dir=(.+)$/.exec(arg);
-      if (match) return match[1];
+      if (match && (!V || V.isSafeDataDir(match[1]))) return match[1];
     }
     return '';
   }
+
   const DATA_DIR =
     dataDirFromArgs(window.NL_ARGS) ||
-    (typeof NL_DATAPATH === 'string' && NL_DATAPATH) ||
+    (typeof NL_DATAPATH === 'string' && (!V || V.isSafeDataDir(NL_DATAPATH)) && NL_DATAPATH) ||
     `${NL_PATH}/data`;
 
+  let debugEnabled = false;
   const debugLog = async (message) => {
+    if (!debugEnabled || !WID) return;
     try {
-      await Neutralino.filesystem.appendFile(`${DATA_DIR}/pet-${WID}.log`, `${message}\n`);
+      await Neutralino.filesystem.appendFile(`${DATA_DIR}/debug.log`, `[pet:${WID}] ${message}\n`);
     } catch {
-      /* ignore */
+      /* logging is best effort */
     }
   };
   window.addEventListener('error', (event) => {
@@ -37,12 +43,12 @@
   });
   window.addEventListener('unhandledrejection', (event) => {
     const reason = event && event.reason;
-    debugLog(`rejection: ${(reason && (reason.stack || reason.message)) || reason}`);
+    debugLog(`rejection: ${(reason && reason.message) || reason}`);
   });
-  debugLog(`window opened ${location.search}`);
   const IPC_FILE = `${DATA_DIR}/ipc.json`;
   const INIT_FILE = `${DATA_DIR}/init.json`;
-  const INBOX_FILE = `${DATA_DIR}/inbox-${WID}.jsonl`;
+  const LOCK_FILE = `${DATA_DIR}/controller.lock`;
+  const INBOX_FILE = WID ? `${DATA_DIR}/inbox-${WID}.jsonl` : '';
   const POLL_MS = 40;
   const SCREEN = { width: 0, height: 0 };
 
@@ -62,7 +68,12 @@
   };
 
   const snapshotListeners = [];
-  let clientReady = null;
+  let lastWinX = null;
+  let lastWinY = null;
+  let lastSnapshotFile = null;
+  let takingSnapshot = false;
+  let pollInFlight = false;
+  let menuBusy = false;
 
   // -------------------------------------------------------------------------
   // Low-level helpers
@@ -83,6 +94,7 @@
   }
 
   async function send(event) {
+    if (!INBOX_FILE) return;
     try {
       await Neutralino.filesystem.appendFile(INBOX_FILE, `${JSON.stringify(event)}\n`);
     } catch (error) {
@@ -91,9 +103,11 @@
   }
 
   async function waitForInit() {
+    if (!WID) throw new Error('invalid pet window identifier');
     for (let attempt = 0; attempt < 150; attempt += 1) {
       const data = await readJson(INIT_FILE);
-      const entry = data && data.pets && data.pets[WID];
+      const entry =
+        data && data.pets && Object.hasOwn(data.pets, WID) ? data.pets[WID] : null;
       if (entry) return entry;
       await sleep(100);
     }
@@ -109,6 +123,7 @@
 
   async function growForMenu() {
     const base = state.windowSize || (await Neutralino.window.getSize());
+    if (!base || !base.width || !base.height) return;
     const box = menu.getBoundingClientRect();
     const extra = Math.ceil(box.height) + 10;
     const width = Math.max(base.width, 210);
@@ -125,25 +140,39 @@
   async function shrinkAfterMenu() {
     if (!state.menuShift) return;
     const base = state.windowSize;
+    if (!base) return;
     const pos = await Neutralino.window.getPosition();
     await Neutralino.window.setSize({ width: base.width, height: base.height, resizable: false });
-    await Neutralino.window.move(pos.x, pos.y + state.menuShift);
+    const nextY = pos.y + state.menuShift;
+    await Neutralino.window.move(pos.x, nextY);
+    lastWinX = pos.x;
+    lastWinY = nextY;
     state.menuShift = 0;
   }
 
   async function openMenu() {
-    if (!menu || state.menuOpen) return;
-    state.menuOpen = true;
-    if (sleepButton) sleepButton.textContent = state.sleeping ? 'Wake' : 'Sleep';
-    menu.hidden = false;
-    await growForMenu();
+    if (!menu || state.menuOpen || menuBusy) return;
+    menuBusy = true;
+    try {
+      state.menuOpen = true;
+      if (sleepButton) sleepButton.textContent = state.sleeping ? 'Wake' : 'Sleep';
+      menu.hidden = false;
+      await growForMenu();
+    } finally {
+      menuBusy = false;
+    }
   }
 
   async function closeMenu() {
-    if (!menu || !state.menuOpen) return;
-    state.menuOpen = false;
-    menu.hidden = true;
-    await shrinkAfterMenu();
+    if (!menu || !state.menuOpen || menuBusy) return;
+    menuBusy = true;
+    try {
+      state.menuOpen = false;
+      menu.hidden = true;
+      await shrinkAfterMenu();
+    } finally {
+      menuBusy = false;
+    }
   }
 
   async function runMenuItem(action) {
@@ -164,10 +193,15 @@
       await send({ type: 'quit' });
       return;
     }
-    await send({ type: action });
+    if (V && V.safeAction({ type: action })) {
+      await send({ type: action });
+    }
   }
 
-  Neutralino.events.on('windowClose', () => debugLog('windowClose event'));
+  Neutralino.events.on('windowClose', () => {
+    debugLog('windowClose event');
+    shutdown();
+  });
   window.addEventListener('beforeunload', () => debugLog('beforeunload'));
 
   if (menu) {
@@ -189,19 +223,50 @@
   // -------------------------------------------------------------------------
 
   let drag = null;
+  let dragMoving = false;
+  let pendingDragPos = null;
+
+  async function flushDragMove() {
+    if (dragMoving) return;
+    dragMoving = true;
+    try {
+      while (pendingDragPos && drag && !state.closing) {
+        const next = pendingDragPos;
+        pendingDragPos = null;
+        await Neutralino.window.move(next.x, next.y);
+        lastWinX = next.x;
+        lastWinY = next.y;
+        await send({ type: 'drag-move', x: next.x, y: next.y });
+      }
+    } finally {
+      dragMoving = false;
+    }
+  }
 
   window.addEventListener('pointerdown', (event) => {
     if (event.button !== 0 || state.menuOpen) return;
-    drag = { startX: event.screenX, startY: event.screenY, offset: null };
+    drag = {
+      startX: event.screenX,
+      startY: event.screenY,
+      offset: null,
+      initializing: false,
+    };
   });
 
   window.addEventListener('pointermove', async (event) => {
-    if (!drag) return;
+    if (!drag || state.closing) return;
     if (!drag.offset) {
+      if (drag.initializing) return;
       if (Math.hypot(event.screenX - drag.startX, event.screenY - drag.startY) < 5) return;
-      const pos = await Neutralino.window.getPosition();
-      drag.offset = { x: event.screenX - pos.x, y: event.screenY - pos.y };
-      state.dragging = true;
+      drag.initializing = true;
+      try {
+        const pos = await Neutralino.window.getPosition();
+        if (!drag) return;
+        drag.offset = { x: event.screenX - pos.x, y: event.screenY - pos.y };
+        state.dragging = true;
+      } finally {
+        if (drag) drag.initializing = false;
+      }
     }
 
     const width = SCREEN.width || window.screen.availWidth;
@@ -214,13 +279,15 @@
       Math.min(Math.max(0, event.screenY - drag.offset.y), Math.max(0, height - size.height))
     );
 
-    await Neutralino.window.move(x, y);
-    await send({ type: 'drag-move', x, y });
+    if (V && (!V.isCoordinate(x) || !V.isCoordinate(y))) return;
+    pendingDragPos = { x, y };
+    flushDragMove().catch(() => {});
   });
 
   const endDrag = () => {
     if (drag && drag.offset) state.dragging = false;
     drag = null;
+    pendingDragPos = null;
   };
   window.addEventListener('pointerup', endDrag);
   window.addEventListener('pointercancel', endDrag);
@@ -288,8 +355,21 @@
     }
 
     // While the user drags, the cursor owns the window position.
-    if (!state.dragging && !state.menuOpen && Number.isFinite(entry.x) && Number.isFinite(entry.y)) {
-      await Neutralino.window.move(Math.round(entry.x), Math.round(entry.y));
+    if (
+      !state.dragging &&
+      !state.menuOpen &&
+      typeof entry.x === 'number' &&
+      typeof entry.y === 'number' &&
+      Number.isFinite(entry.x) &&
+      Number.isFinite(entry.y)
+    ) {
+      const targetX = Math.round(entry.x);
+      const targetY = Math.round(entry.y);
+      if (targetX !== lastWinX || targetY !== lastWinY) {
+        await Neutralino.window.move(targetX, targetY);
+        lastWinX = targetX;
+        lastWinY = targetY;
+      }
     }
 
     if (entry.snapshot && entry.seq !== state.seq) {
@@ -297,35 +377,85 @@
       applySnapshot(entry.snapshot);
     }
 
-    if (entry.snapshotFile) {
+    if (
+      entry.snapshotFile &&
+      entry.snapshotFile !== lastSnapshotFile &&
+      !takingSnapshot &&
+      (!V || V.isSafeSnapshotPath(entry.snapshotFile))
+    ) {
       const target = entry.snapshotFile;
+      lastSnapshotFile = target;
+      takingSnapshot = true;
       try {
         await Neutralino.window.snapshot(target);
         await send({ type: 'snapshot-done', path: target });
       } catch (error) {
-        await send({ type: 'snapshot-failed', path: target, message: String(error && error.message) });
+        await send({
+          type: 'snapshot-failed',
+          path: target,
+          message: String(error && error.message),
+        });
+      } finally {
+        takingSnapshot = false;
       }
+    } else if (!entry.snapshotFile) {
+      lastSnapshotFile = null;
     }
 
-    if (entry.screen) {
+    if (
+      entry.screen &&
+      typeof entry.screen.width === 'number' &&
+      entry.screen.width > 0 &&
+      typeof entry.screen.height === 'number' &&
+      entry.screen.height > 0
+    ) {
       SCREEN.width = entry.screen.width;
       SCREEN.height = entry.screen.height;
     }
   }
 
   let polled = 0;
+  let lastBeat = -1;
+  let staleBeatPolls = 0;
   async function poll() {
-    const data = await readJson(IPC_FILE);
-    if (!data || !data.pets) {
-      if (polled < 3) await debugLog('ipc not ready');
-      polled += 1;
-      return;
+    if (pollInFlight || state.closing || !WID) return;
+    pollInFlight = true;
+    try {
+      const data = await readJson(IPC_FILE);
+      if (data && data.quitting === true) {
+        await shutdown();
+        return;
+      }
+      if (!data || !data.pets) {
+        if (polled < 3) await debugLog('ipc not ready');
+        polled += 1;
+        return;
+      }
+      if (typeof data.beat === 'number') {
+        if (data.beat !== lastBeat) {
+          lastBeat = data.beat;
+          staleBeatPolls = 0;
+        } else {
+          staleBeatPolls += 1;
+          if (staleBeatPolls >= 75 && staleBeatPolls % 25 === 0) {
+            const lock = await readJson(LOCK_FILE);
+            if (!lock) {
+              await debugLog('controller lock gone with stale beat; closing');
+              await shutdown();
+              return;
+            }
+          }
+        }
+      }
+      if (polled < 3) {
+        await debugLog(`poll ok, pets=${Object.keys(data.pets).join(',')}`);
+        polled += 1;
+      }
+      const entry = Object.hasOwn(data.pets, WID) ? data.pets[WID] : null;
+      await applyEntry(entry);
+    } finally {
+      pollInFlight = false;
     }
-    if (polled < 3) {
-      await debugLog(`poll ok, pets=${Object.keys(data.pets).join(',')}`);
-      polled += 1;
-    }
-    await applyEntry(data.pets[WID]);
   }
 
   // -------------------------------------------------------------------------
@@ -336,6 +466,11 @@
 
   const ready = (async () => {
     await Neutralino.init();
+    debugEnabled = (await Neutralino.os.getEnv('DESKTOP_PETS_DEBUG')) === '1';
+    if (!WID) {
+      await shutdown();
+      throw new Error('invalid pet window identifier');
+    }
     await debugLog('client connected');
     state.init = await waitForInit();
     await debugLog(`init data loaded for ${WID}`);
@@ -350,11 +485,21 @@
     }
 
     await debugLog(`window size ${state.windowSize.width}x${state.windowSize.height}`);
+    try {
+      const visible = await Neutralino.window.isVisible();
+      await debugLog(`isVisible=${visible}`);
+      if (!visible) {
+        await Neutralino.window.show();
+        await debugLog('called show()');
+      }
+    } catch (error) {
+      await debugLog(`visibility check failed: ${error && error.message}`);
+    }
     await send({ type: 'ready' });
     await debugLog('ready sent');
     let beats = 0;
     pollTimer = setInterval(() => {
-      if (state.closing) return;
+      if (state.closing || pollInFlight) return;
       poll().catch((error) => debugLog(`poll failed ${error && error.message}`));
       beats += 1;
       if (beats === 5 || beats === 25 || beats === 100) {
@@ -378,22 +523,26 @@
     },
 
     action: async (payload) => {
-      if (!payload || typeof payload.type !== 'string') return { ok: false };
-      if (payload.type === 'context-menu') {
+      const safe = V ? V.safeAction(payload) : payload;
+      if (!safe || typeof safe.type !== 'string') return { ok: false, error: 'invalid action' };
+      if (safe.type === 'context-menu') {
         await debugLog('context-menu requested');
         await openMenu();
         return { ok: true };
       }
-      if (payload.type === 'pet') {
+      if (safe.type === 'pet') {
         await send({ type: 'pet' });
         return { ok: true, hearts: true };
       }
-      await send(payload);
+      await send(safe);
       return { ok: true };
     },
 
     moveBall: (x, y) => {
-      send({ type: 'ball-move', x: Number(x), y: Number(y) }).catch(() => {});
+      const px = Number(x);
+      const py = Number(y);
+      if (V && (!V.isCoordinate(px) || !V.isCoordinate(py))) return;
+      send({ type: 'ball-move', x: px, y: py }).catch(() => {});
     },
 
     releaseBall: () => {
