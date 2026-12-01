@@ -12,7 +12,20 @@
  */
 
 (async function () {
-  const DATA_DIR = (typeof NL_DATAPATH === 'string' && NL_DATAPATH) || `${NL_PATH}/data`;
+  // `desktop-pets --data-dir <folder>` (and DESKTOP_PETS_DATA_DIR, which the
+  // CLI turns into this argument) overrides Neutralino's default data folder.
+  function dataDirFromArgs(args) {
+    for (const arg of Array.isArray(args) ? args : []) {
+      const match = /^--desktop-pets-data-dir=(.+)$/.exec(arg);
+      if (match) return match[1];
+    }
+    return '';
+  }
+
+  const DATA_DIR =
+    dataDirFromArgs(window.NL_ARGS) ||
+    (typeof NL_DATAPATH === 'string' && NL_DATAPATH) ||
+    `${NL_PATH}/data`;
   const IPC_FILE = `${DATA_DIR}/ipc.json`;
   const INIT_FILE = `${DATA_DIR}/init.json`;
   const STATE_FILE = `${DATA_DIR}/state.json`;

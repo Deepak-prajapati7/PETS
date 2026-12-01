@@ -1,16 +1,16 @@
 {
   "name": "desktop-pets",
   "version": "1.0.0",
-  "description": "Animated pixel pets that live on your desktop. Feed them, play with them, and install with one command.",
+  "description": "Animated pixel pets that live on your desktop. Feed them, play with them, and install with one download.",
   "keywords": [
     "desktop",
     "pet",
-    "electron",
+    "desktop-pet",
     "pixel-art",
     "sprite",
     "tamagotchi",
-    "desktop-pet",
-    "always-on-top"
+    "always-on-top",
+    "neutralino"
   ],
   "license": "MIT",
   "author": "desktop-pets contributors",
@@ -28,25 +28,29 @@
   },
   "files": [
     "bin/cli.js",
+    "resources/",
     "src/",
     "pets/",
     "assets/",
-    "scripts/",
+    "neutralino.config.json",
     "README.md",
     "CONTRIBUTING.md",
     "LICENSE"
   ],
   "scripts": {
     "start": "npm run dev",
-    "postinstall": "node scripts/trim-electron.js",
-    "trim": "node scripts/trim-electron.js",
-    "sprites": "node scripts/generate-placeholder-sprites.js",
-    "test": "node --test",
-    "smoke": "node scripts/smoke.js",
-    "pack": "node scripts/package.js",
     "dev": "node scripts/run-app.js",
     "stop": "node scripts/run-app.js --stop",
-    "prepublishOnly": "npm test"
+    "runtime": "npx --yes @neutralinojs/neu@11 update",
+    "test": "node --test",
+    "lint": "node scripts/lint.js",
+    "format": "node scripts/format.js",
+    "format:check": "node scripts/format.js --check",
+    "sprites": "node scripts/generate-placeholder-sprites.js",
+    "trim": "node scripts/trim-electron.js",
+    "smoke": "node scripts/smoke.js",
+    "pack": "node scripts/package.js",
+    "prepublishOnly": "npm test && npm run lint && npm run format:check"
   },
   "engines": {
     "node": ">=18"
@@ -56,7 +60,7 @@
     "linux",
     "win32"
   ],
-  "dependencies": {
+  "devDependencies": {
     "electron": "^45.5.0"
   }
 }

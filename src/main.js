@@ -1050,7 +1050,7 @@ function entryForSender(sender) {
       return entry;
     }
   }
-  
+
   return null;
 }
 

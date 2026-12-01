@@ -90,6 +90,15 @@ function appIsRunning(name) {
 }
 
 function launch(names, petsById) {
+  const labels = names.map((name) => petsById.get(name).name).join(', ');
+
+  // Test seam: `npm test` must not open real windows. Nothing sets this during
+  // normal use, so the CLI behaves exactly as before.
+  if (process.env.DESKTOP_PETS_NO_LAUNCH === '1') {
+    console.log(`Would launch ${labels}.`);
+    return;
+  }
+
   let runtime;
   try {
     runtime = resolveRuntime();
@@ -104,9 +113,15 @@ function launch(names, petsById) {
   }
 
   const appRoot = path.resolve(__dirname, '..');
+  const args = ['--load-dir-res', `--path=${appRoot}`];
+  // Keep the app on the same data folder the CLI reads (DESKTOP_PETS_DATA_DIR).
+  if (process.env.DESKTOP_PETS_DATA_DIR) {
+    args.push(`--desktop-pets-data-dir=${path.resolve(process.env.DESKTOP_PETS_DATA_DIR)}`);
+  }
+
   let child;
   try {
-    child = spawn(runtime.binary, ['--load-dir-res', `--path=${appRoot}`], {
+    child = spawn(runtime.binary, args, {
       cwd: appRoot,
       detached: process.platform !== 'win32',
       stdio: 'ignore',
@@ -123,7 +138,6 @@ function launch(names, petsById) {
   });
   child.unref();
 
-  const labels = names.map((name) => petsById.get(name).name).join(', ');
   console.log(`Launching ${labels}...`);
   console.log('Pets keep running in the background.');
   console.log(

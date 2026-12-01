@@ -564,3 +564,40 @@ test('save data is rounded for stable JSON', () => {
   assert.equal(saved.happiness, 55);
   assert.equal(saved.updatedAt, now());
 });
+
+// ---------------------------------------------------------------------------
+// Screen bounds: the pet must never be stranded off-screen
+// ---------------------------------------------------------------------------
+
+test('a display left of the main one (negative coordinates) still contains the pet', () => {
+  const { engine } = setup();
+  engine.setBounds({ x: -1920, y: -200, width: 1920, height: 1080 });
+
+  engine.setPosition(-99999, 99999);
+  assert.equal(engine.x, -1920);
+  assert.equal(engine.y, engine.groundY);
+  assert.ok(engine.y >= -200);
+});
+
+test('a smaller work area pulls the pet back into view', () => {
+  const { engine } = setup();
+  engine.setPosition(900, 500);
+
+  // The user unplugged a monitor or changed the resolution.
+  engine.setBounds({ x: 0, y: 0, width: 600, height: 500 });
+  assert.equal(engine.x, 600 - WINDOW.width);
+  assert.equal(engine.y, 500 - WINDOW.height);
+});
+
+test('moving the pet to another display keeps it inside that display', () => {
+  const { engine } = setup();
+  engine.setPosition(-500, -500);
+
+  engine.setBounds({ x: 1440, y: 0, width: 1280, height: 720 });
+  assert.equal(engine.x, 1440);
+  assert.equal(engine.y, 0);
+
+  engine.setPosition(99999, 99999);
+  assert.equal(engine.x, 1440 + 1280 - WINDOW.width);
+  assert.equal(engine.y, 720 - WINDOW.height);
+});

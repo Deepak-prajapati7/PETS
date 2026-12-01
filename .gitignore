@@ -1,6 +1,17 @@
 # Dependencies
 node_modules/
 
+# Neutralino runtime binaries and build output (fetched with `npm run runtime`)
+bin/neutralino-*
+dist/
+.tmp/
+resources.neu
+resources/js/neutralino.d.ts
+
+# Release archives
+desktop-pets-*.tar.gz
+*.tgz
+
 # Logs and local debugging
 *.log
 npm-debug.log*
@@ -15,20 +26,16 @@ yarn-error.log*
 coverage/
 smoke-*.png
 smoke-*.json
-*.tgz
 test/tmp/
+state.json
+state.json.corrupt-*
 
 # OS / editor files
 .DS_Store
+__MACOSX/
 Thumbs.db
 .idea/
 .vscode/
 
 # Local agent workspace metadata
 .freebuff/
-
-# Neutralino runtime + build output
-bin/
-.tmp/
-dist/
-resources.neu

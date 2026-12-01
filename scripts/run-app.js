@@ -108,6 +108,10 @@ function killTree(pid) {
 function startApp() {
   const binary = path.join(ROOT, 'bin', BINARY);
   const args = ['--load-dir-res', `--path=${ROOT}`, ...process.argv.slice(2)];
+  // The controller honours this argument, so DEV and CLI runs share one folder.
+  if (process.env.DESKTOP_PETS_DATA_DIR) {
+    args.push(`--desktop-pets-data-dir=${path.resolve(process.env.DESKTOP_PETS_DATA_DIR)}`);
+  }
 
   const child = spawn(binary, args, {
     cwd: ROOT,

@@ -4,6 +4,7 @@ Thanks for helping more pixel pets find a desktop. This guide covers the two
 main ways to contribute: submitting a pet pack and improving the app itself.
 
 - [Ground rules](#ground-rules)
+- [Art licensing](#art-licensing)
 - [Submit a new pet pack](#submit-a-new-pet-pack)
 - [Pet pack checklist](#pet-pack-checklist)
 - [Code contributions](#code-contributions)
@@ -12,10 +13,19 @@ main ways to contribute: submitting a pet pack and improving the app itself.
 
 ## Ground rules
 
-- Be kind and constructive. Assume good intent.
+- Be kind and constructive. Assume good intent. The full expectations are in
+  [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 - Pet art must be original or properly licensed. Never submit copyrighted
   sprites, characters, logos or artwork you do not have the right to share.
 - All contributions are accepted under the project's [MIT License](LICENSE).
+
+## Art licensing
+
+Code is MIT; bundled art is MIT too, but the two are documented separately in
+[ARTWORK-LICENSE.md](ARTWORK-LICENSE.md). In short: your own original art, art
+you commissioned with MIT redistribution rights, CC0 or public-domain art are
+welcome. Fan art, game sprites, brand mascots and "recolored" versions of
+someone else's work are not. Confirm the license of new art in your PR.
 - Keep pull requests focused. One pet pack or one feature per PR is easier to
   review than a bundle.
 
@@ -26,14 +36,17 @@ You do not need to touch any JavaScript to add a pet. A pack is data only.
 ### 1. Set up the project
 
 ```bash
-git clone https://github.com/Deepak-prajapati7/desktop-pets.git
-cd desktop-pets
-npm install
+git clone https://github.com/Deepak-prajapati7/PETS.git
+cd PETS
+npm ci
+npm run runtime   # fetches the Neutralino binaries into bin/ (needs network, once)
 npm test
 ```
 
-The Electron runtime downloads on the first launch and can take a minute. The
-unit tests do not need Electron and should pass before you start.
+The unit tests need no runtime and should pass before you start. `npm run
+runtime` uses the official `@neutralinojs/neu` CLI to download the binaries
+pinned in `neutralino.config.json`; without them `npm run dev` cannot launch the
+app.
 
 ### 2. Create the pack folder
 
@@ -45,7 +58,7 @@ Use a short lowercase id with letters, numbers, `-` or `_`: `otter`, `red-panda`
 `frog_2`. The folder name is the id users type:
 
 ```bash
-npx desktop-pets run otter
+node bin/cli.js run otter
 ```
 
 Display names and metadata live in `pet.json`. The folder id does not need to
@@ -143,18 +156,23 @@ npm test
 Then launch just your pet in the foreground, where loader errors are visible:
 
 ```bash
-npm start -- --pets otter
+DESKTOP_PETS_DEBUG=1 npm run dev
 ```
 
-You can also launch the detached local CLI once the pack validates:
+`npm run dev` opens every pack that validates and logs invalid ones to
+`debug.log` in the data folder rather than crashing. To open only one pet, quit
+the others from the tray, or set `DESKTOP_PETS_LAUNCH=otter` for a single run.
+Once the pack validates, the detached CLI works too:
 
 ```bash
 node bin/cli.js run otter
+
+# or in a throwaway data folder, to try a fresh pet
+DESKTOP_PETS_DATA_DIR=/tmp/otter-test node bin/cli.js run otter
 ```
 
-The foreground app logs invalid packs and skips them rather than crashing. The
-detached CLI intentionally gives up the terminal, so use `npm start` while
-debugging a pack.
+The detached CLI gives the terminal back, so use `npm run dev` while debugging
+a pack.
 
 ### 6. Exercise every state
 
@@ -171,12 +189,8 @@ Right-click the pet to open its menu and try every action:
 To preview the hungry state, launch with a temporary data folder, quit, edit the
 saved stats, and relaunch:
 
-```bash
-DESKTOP_PETS_DATA_DIR=/tmp/otter-test node bin/cli.js run otter
-# quit the pet, then:
-# edit /tmp/otter-test/state.json -> "hunger": 10
-DESKTOP_PETS_DATA_DIR=/tmp/otter-test node bin/cli.js run otter
-```
+# quit the pet, then edit /tmp/otter-test/state.json -> "hunger": 10, then run
+# the same command again
 
 Check the pet at 100% scale on your own display and, if possible, on another
 platform. Transparency and click-through are platform-specific; see the
@@ -214,11 +228,17 @@ Copy this into your PR:
 Useful areas:
 
 - Behavior polish in `src/pet-engine.js` (keep it free of Electron and DOM).
-- Window handling, click-through, tray and menus in `src/main.js`.
-- Rendering and interactions in `src/renderer/`.
+- Window handling, click-through, tray and menus in `resources/controller.js`.
+- Rendering and interactions in `src/renderer/` (shared by both shells).
 - Pet validation and helpful error messages in `src/pet-loader.js`.
+- Persistence and migrations in `src/store.js`.
 - CLI ergonomics in `bin/cli.js`.
 - Tests in `test/`.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the processes, IPC and
+persistence fit together. `src/main.js`, `src/preload.js` and
+`src/stats-preload.js` are the retired Electron shell, kept only for `npm run
+smoke`; do not add features there.
 
 Guidelines:
 
@@ -227,21 +247,25 @@ Guidelines:
   randomness instead of adding hidden global state.
 - Add or update a unit test for behavior changes. Tests use `node:test`; run
   them with `npm test`.
-- Run `npm run smoke` after changes to windows, preload, IPC or the renderer.
-  It launches the real app, feeds and plays with a pet, captures screenshots
-  and fails on renderer errors.
+- Run `npm run dev` for anything that touches windows, the tray, drag or IPC:
+  the Neutralino APIs cannot be unit tested. `npm run smoke` drives the shared
+  renderer through the Electron dev shell and captures screenshots; it is only
+  useful for renderer work and needs the devDependencies installed.
 - Do not add a framework or a runtime dependency without discussing it in an
-  issue first. The app intentionally uses plain JavaScript and Electron only.
-- Keep security defaults: `contextIsolation: true`, `sandbox: true`,
-  `nodeIntegration: false`, a narrow preload API, and no remote content.
-- Match the existing style: small functions, comments that explain why, no
-  dead code.
+  issue first. The app intentionally has **zero runtime dependencies**; the CLI
+  and tests are plain Node, and the app is a Neutralino shell.
+- Keep security defaults: strict CSP, `contextIsolation: true`, `sandbox: true`,
+  `nodeIntegration: false` in the Electron dev shell, a narrow bridge API, an
+  action allowlist, validated coordinates and no remote content.
+- Match the existing style: small functions, comments that explain why, no dead
+  code. `npm run lint` and `npm run format:check` enforce the mechanical parts.
 
 Run the checks before opening a PR:
 
 ```bash
 npm test
-npm run smoke
+npm run lint
+npm run format:check
 ```
 
 ## Reporting bugs
@@ -263,22 +287,24 @@ are needed; they are stored locally and are not required for most bug reports.
 
 ## Releasing (for maintainers)
 
-1. Update `version` in `package.json` and add release notes.
-2. Run `npm test` and `npm run smoke`.
-3. Check the package contents:
+1. Update `version` in `package.json` and `neutralino.config.json`, and write
+   release notes.
+2. Run `npm test`, `npm run lint` and `npm run format:check`.
+3. Make sure the runtime binaries are present (`npm run runtime`), then build
+   the archives:
    ```bash
-   npm publish --dry-run
+   npm run pack -- --all
    ```
-4. Publish:
-   ```bash
-   npm publish
-   ```
-5. Tag the release in git and add a GitHub release with the highlights.
+4. Extract one archive and launch it before publishing anything.
+5. Tag the release in git and attach the archives from `dist/` to a GitHub
+   release with the highlights. They are not committed: `dist/` is ignored.
 
-The published package includes only `bin/`, `src/`, `pets/`, `assets/`,
-`scripts/` and the docs. Tests and local screenshots stay out of npm.
+The npm package is not the distribution channel (it cannot carry seven
+platform binaries); it ships only the CLI. Do not publish to npm unless that
+story changes.
 
 ## License
 
-By contributing, you agree that your contribution is licensed under the
-[MIT License](LICENSE).
+By contributing, you agree that your contribution (code and original art) is
+licensed under the [MIT License](LICENSE). Art terms are described in
+[ARTWORK-LICENSE.md](ARTWORK-LICENSE.md).

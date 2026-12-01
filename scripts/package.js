@@ -16,6 +16,7 @@ const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
+const LAUNCH_DIR = path.join(ROOT, '.tmp', 'launch');
 
 const SHARED = [
   'neutralino.config.json',
@@ -76,6 +77,29 @@ function formatSize(bytes) {
   return `${Math.round(bytes / 1024)} KB`;
 }
 
+/**
+ * Write the launchers that ship next to the runtime, so an extracted archive
+ * starts with ./desktop-pets instead of a 22 MB binary name.
+ */
+function writeLaunchers(target, runtime) {
+  const directory = path.join(LAUNCH_DIR, target);
+  fs.mkdirSync(directory, { recursive: true });
+
+  const unix = `#!/bin/sh\n# desktop-pets launcher: runs the Neutralino runtime in this folder.\ncd "$(dirname "$0")" || exit 1\nexec "./${path.basename(runtime)}" --load-dir-res --path="$(pwd)" "$@"\n`;
+  fs.writeFileSync(path.join(directory, 'desktop-pets'), unix, { mode: 0o755 });
+
+  const windows = [
+    '@echo off',
+    'rem desktop-pets launcher: runs the Neutralino runtime in this folder.',
+    'cd /d "%~dp0"',
+    `start "" "${path.basename(runtime)}" --load-dir-res --path="%CD%" %*`,
+    '',
+  ].join('\r\n');
+  fs.writeFileSync(path.join(directory, 'desktop-pets.cmd'), windows);
+
+  return directory;
+}
+
 function build(target) {
   const runtime = RUNTIMES[target];
   if (!fs.existsSync(path.join(ROOT, runtime))) {
@@ -86,11 +110,13 @@ function build(target) {
   const entries = [runtime, ...SHARED].filter((entry) =>
     fs.existsSync(path.join(ROOT, entry))
   );
+  const launcherDir = writeLaunchers(target, runtime);
 
-  const result = spawnSync('tar', ['-czf', archive, ...entries], {
-    cwd: ROOT,
-    stdio: 'inherit',
-  });
+  const result = spawnSync(
+    'tar',
+    ['-czf', archive, '-C', ROOT, ...entries, '-C', launcherDir, 'desktop-pets', 'desktop-pets.cmd'],
+    { stdio: 'inherit' }
+  );
   if (result.error) {
     throw result.error;
   }

@@ -1,109 +1,167 @@
 # desktop-pets
 
-Animated pixel pets that live along the bottom of your desktop. They wander, nap,
-get hungry, eat snacks, and chase a ball you can drag around with your cursor.
+Animated pixel pets that live along the bottom of your desktop. They wander,
+nap, get hungry, eat snacks, and chase a ball you can drag around with your
+cursor.
 
-Cross-platform (Windows, macOS, Linux), data-driven pet packs, and a start in
-two commands:
-
-```bash
-npm install -g github:Deepak-prajapati7/PETS
-desktop-pets run cat
-```
+Cross-platform (Windows, macOS, Linux), data-driven pet packs, no accounts and
+no network access. The app ships as a ~1 MB archive built on the
+[Neutralino](https://neutralino.js.org) runtime.
 
 ![MIT license](https://img.shields.io/badge/license-MIT-blue)
 
-## Features
+## Quick start
 
-- **One pet window per pet** - frameless, transparent, always on top and hidden
-  from the taskbar. Clicks on transparent pixels pass straight through to the
-  desktop; only the pet itself is clickable.
+Download the archive for your platform from the
+[releases page](https://github.com/Deepak-prajapati7/PETS/releases), unpack it,
+and start it:
+
+```bash
+tar -xzf desktop-pets-mac-arm64.tar.gz
+cd desktop-pets
+./desktop-pets            # macOS / Linux
+```
+
+```bat
+:: Windows
+tar -xzf desktop-pets-win-x64.tar.gz
+cd desktop-pets
+desktop-pets.cmd
+```
+
+No Node.js, no Chromium download and nothing to install. The pet appears along
+the bottom of the screen; right-click it for the action menu, or use the tray
+icon to add another pet, hide the pets or quit.
+
+Release archives:
+
+| Platform | Archive | Runtime |
+| --- | --- | --- |
+| macOS 11+ (Apple silicon) | `desktop-pets-mac-arm64.tar.gz` | `neutralino-mac_arm64` |
+| macOS 11+ (Intel) | `desktop-pets-mac-x64.tar.gz` | `neutralino-mac_x64` |
+| macOS (universal) | `desktop-pets-mac-universal.tar.gz` | `neutralino-mac_universal` |
+| Windows 10/11 (x64) | `desktop-pets-win-x64.tar.gz` | `neutralino-win_x64.exe` |
+| Linux (x64) | `desktop-pets-linux-x64.tar.gz` | `neutralino-linux_x64` |
+| Linux (arm64) | `desktop-pets-linux-arm64.tar.gz` | `neutralino-linux_arm64` |
+| Linux (armhf) | `desktop-pets-linux-armhf.tar.gz` | `neutralino-linux_armhf` |
+
+## What it does
+
+- **One window per pet** - frameless, transparent, always on top and hidden
+  from the taskbar. Only the pet itself is clickable; the rest of the window
+  passes clicks through to the desktop.
 - **Animated sprite sheets** - eight states: `idle`, `walk-left`, `walk-right`,
   `sleep`, `eat`, `play`, `hungry`, `happy`.
 - **A behavior state machine** - every few seconds the pet picks a new action,
-  walks along the bottom of the screen, flips at the edges, sits, naps, and
-  reacts to being picked up and dropped.
-- **Hunger and happiness** - stats decay over time, are saved between launches,
+  walks along the bottom of the screen, flips at the edges, naps and reacts to
+  being picked up and dropped.
+- **Hunger and happiness** - stats decay over time, are saved between launches
   and apply gentle offline decay when you come back.
-- **Pet-specific food** - each pet has its own snack: elephants eat grass,
-  the golden retriever and the lion eat meat, the cat eats fish.
+- **Pet-specific food** - each pack names its snack: elephants eat grass, the
+  golden retriever and the lion eat meat, the cat eats fish.
 - **Break reminders** - after 50 minutes of continuous screen time every pet
   suggests a break, and repeats the nudge until you actually step away.
-- **Interactions** - right-click a pet to open its action menu (Feed, Sleep,
-  Wake, Running, Playing, Jumping, Stats, Remove pet, Quit); click for hearts;
-  drag the pet anywhere on screen and it falls back to the bottom; drag the play
-  ball while the pet chases it.
+- **Interactions** - right-click a pet for Feed, Sleep/Wake, Running, Playing,
+  Jumping, Stats, Remove pet and Quit; click for hearts; drag the pet anywhere
+  on screen and it falls back to the bottom; drag the play ball while the pet
+  chases it.
 - **Live stats card** - Stats opens a small card above the pet with animated
   hunger and happiness bars, its current activity and a mood line.
-- **Tray app** - Show/Hide pets, Add pet and Quit from the system tray.
-- **Multiple pets** - `desktop-pets run cat dog` gives each pet its own window
-  and its own saved stats.
+- **Tray app** - Show/Hide pets, Add `<pet>` for each installed pack, Remove
+  `<pet>` for each running pet, and Quit.
+- **Multiple pets** - each pet gets its own window, process and saved stats.
 - **Pet packs** - add a folder with a `pet.json` and PNG sprite sheets. No code
-  changes required; the starter cat, dog, elephant and lion are included.
-- **Private by design** - no accounts, telemetry, network calls or remote code.
-  Everything runs locally with `contextIsolation`, a sandboxed renderer and a
-  small preload bridge.
+  changes required; the cat, dog, elephant and lion are included.
+- **Private by design** - no accounts, telemetry, analytics or remote code. The
+  app makes no network requests at runtime.
 
 ## Requirements
 
-- Node.js 18 or newer.
-- A desktop session with a compositor/window manager.
+Release archive: a desktop session only. macOS 11 or newer, Windows 10/11, or a
+Linux desktop with X11 and a compositor (see [platform notes](#platform-notes)).
 
-The packaged desktop app runs on the **Neutralino** runtime (a ~3 MB native
-binary). There is no Chromium/Electron download and no 250 MB install: the
-macOS archive is ~1 MB compressed. The legacy Electron build is still available
-for development via `npm run smoke`.
+From source and for the CLI: **Node.js 18 or newer** (developed on 20 and 22).
+`npm test` needs nothing else.
 
-`npm start` and `npm run dev` launch the Neutralino app from a source checkout;
-press Ctrl+C (or run `npm run stop`) to terminate it.
+## Development
 
-## Install and run
-
-Install it globally straight from GitHub, then launch a pet:
+The production runtime is Neutralino. `bin/` holds the platform runtime
+binaries, which are downloaded rather than committed:
 
 ```bash
-npm install -g github:Deepak-prajapati7/PETS
-desktop-pets run cat
+git clone https://github.com/Deepak-prajapati7/PETS.git
+cd PETS
+npm ci
+npm run runtime        # downloads the Neutralino binaries into bin/ (once, needs network)
+npm test
+npm run dev
 ```
 
-More pets:
+`npm run dev` launches the app from the checkout; press **Ctrl+C** to stop the
+controller and every pet window. From a second terminal, `npm run stop` does the
+same and works on macOS, Linux and Windows.
+
+`npm run runtime` uses the official `@neutralinojs/neu` CLI, so the binaries
+match the version pinned in `neutralino.config.json`. Without them `npm run dev`
+cannot start; the CLI says so instead of failing silently.
+
+The other development checks:
 
 ```bash
-desktop-pets run cat dog
+npm test               # engine, loader, store and CLI tests (node:test)
+npm run lint           # syntax, line endings, disallowed patterns
+npm run format:check   # whitespace/line-ending house style
+npm run smoke          # legacy Electron renderer check (needs devDependencies)
+npm run pack           # release archives in dist/
 ```
 
-This needs Node.js 18+ and `git` on the PATH. The package is not published on
-npm yet, so `npx desktop-pets ...` will not work for other people - use the
-global install above. The first `run` downloads the Electron runtime, which takes
-a minute on a fresh machine.
+`npm run smoke` is the only thing that uses Electron, and Electron is a
+**devDependency**: it drives the old Electron shell, which was replaced by the
+Neutralino one for shipping. It launches real windows, exercises feed/play and
+captures screenshots, and is useful when you touch the shared renderer in
+`src/renderer/`. The shipped app never loads Electron.
 
-Four pets ship with the package: `cat`, `dog` (a golden retriever), `elephant` and
-`lion`. Each has a favorite food: cat eats fish, the dog and lion eat meat,
-elephant eats grass.
-Start any one of them with its id:
+### Project structure
 
-| Pet | Command | Food |
-| --- | --- | --- |
-| Cat | `desktop-pets run cat` | Fish |
-| Golden Retriever (`dog`) | `desktop-pets run dog` | Meat |
-| Elephant | `desktop-pets run elephant` | Grass |
-| Lion | `desktop-pets run lion` | Meat |
+```text
+desktop-pets/
+├── bin/cli.js                 command line interface
+├── neutralino.config.json     Neutralino app config (window, data folder, CSP)
+├── resources/                 Neutralino shell
+│   ├── controller.html/.js    app lifecycle, tray, pet processes, state
+│   ├── pet.html               one window per pet (shared renderer)
+│   ├── stats.html             live stats card window
+│   ├── pet-menu.css           right-click menu styling
+│   └── js/                    Neutralino client, module loader, window bridges
+├── src/
+│   ├── pet-engine.js          stats + behavior (no Electron, no DOM)
+│   ├── pet-loader.js          pet pack validation and discovery
+│   ├── store.js               atomic JSON persistence and offline decay
+│   ├── renderer/              shared canvas renderer + styles
+│   ├── main.js                legacy Electron shell (dev smoke test only)
+│   ├── preload.js             legacy Electron preload
+│   └── stats-preload.js       legacy Electron stats preload
+├── pets/<id>/                 pet.json + eight PNG sheets per pack
+├── scripts/                   dev runner, packager, lint, format, sprites, smoke
+├── test/                      node:test suites
+├── assets/tray-icon.png
+├── docs/ARCHITECTURE.md
+├── SECURITY.md, CODE_OF_CONDUCT.md, CONTRIBUTING.md, ARTWORK-LICENSE.md
+└── README.md
+```
 
-Mix them however you like - pass several ids in one command:
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the pieces fit
+together, how IPC works and how a pet travels from `pet.json` to pixels.
+
+## CLI
+
+The CLI is plain Node and works from a checkout, from an extracted release
+archive, or from a global install:
 
 ```bash
-desktop-pets run cat dog
-desktop-pets run elephant lion
-desktop-pets run cat dog elephant lion
+node bin/cli.js run cat            # from a checkout or release folder
+desktop-pets run cat               # after a global install
 ```
-
-Reinstall with the same `npm install -g github:...` command to pick up updates.
-
-The command returns immediately. Electron runs detached in the background, so
-you can keep using the terminal. Quit from the tray icon or by right-clicking
-a pet and choosing **Quit**.
-
-### Commands
 
 | Command | What it does |
 | --- | --- |
@@ -114,60 +172,25 @@ a pet and choosing **Quit**.
 | `desktop-pets --help` | Show help |
 | `desktop-pets --version` | Print the version |
 
-`desktop-pets help`, `-h` and `-v` work as aliases too. All of these run from the
-global install shown above.
+`desktop-pets help`, `-h` and `-v` are aliases. Mix pets freely:
+`desktop-pets run cat dog`. Running `run` while the app is already open does
+nothing and tells you to use the tray: the app is single-instance, so a second
+controller (and a second tray icon) never starts.
 
-### Run from a source checkout
+The four bundled packs are `cat`, `dog` (a golden retriever), `elephant` and
+`lion`.
 
-Start the app from the repository root in a terminal:
-
-```bash
-npm run dev
-```
-
-Press **Ctrl+C** to stop it: the runner terminates the controller and every pet
-window, so nothing is left running. From a second terminal (or on Windows,
-where Ctrl+C does not reach every child process) use:
+### Global install
 
 ```bash
-npm run stop
+npm install -g github:Deepak-prajapati7/PETS
 ```
 
-`npm run stop` works on macOS, Linux and Windows.
-
-Examples for every bundled pet:
-
-```bash
-# launch one pet
-desktop-pets run cat
-desktop-pets run dog
-desktop-pets run elephant
-desktop-pets run lion
-
-# launch several at once
-desktop-pets run cat dog
-desktop-pets run elephant lion
-desktop-pets run cat dog elephant lion
-
-# inspect and manage them
-desktop-pets list
-desktop-pets stats
-desktop-pets reset cat
-desktop-pets reset dog
-desktop-pets reset elephant
-desktop-pets reset lion
-
-# help and version
-desktop-pets --help
-desktop-pets --version
-```
-
-The same commands work from the global install, for example `desktop-pets list`
-or `desktop-pets reset lion`.
-
-Running `run dog` while the app is already open adds the dog to the existing
-process instead of starting a second tray icon. The same pet is never opened
-twice at once.
+A global install provides the `desktop-pets` command. The Neutralino runtime is
+not part of an npm package (npm cannot ship seven platform binaries), so `run`
+needs either an extracted release archive or a checkout where `npm run runtime`
+has fetched the binaries. `list`, `stats` and `reset` work everywhere. The
+package is not published on npm yet, so `npx desktop-pets` cannot work.
 
 ## Using your pets
 
@@ -176,58 +199,70 @@ twice at once.
 | **Click the pet** | A burst of hearts and a happy reaction |
 | **Drag the pet** | Pick it up anywhere on screen; release and it falls back to the bottom |
 | **Right-click the pet** | Open the action menu for that pet |
-| **Feed** | Drops that pet's food into its window (cat: fish, dog (golden retriever)/lion: meat, elephant: grass); it walks over and eats it, hunger +35 |
+| **Feed** | Drops that pet's food into its window (cat: fish, dog/lion: meat, elephant: grass); it walks over and eats it, hunger +35 |
 | **Sleep / Wake** | Sleep naps and slows stat decay; Wake brings the pet back; clicking a sleeping pet also wakes it |
 | **Running** | The pet sprints across the screen for a burst, then settles back to idle |
 | **Playing** | A ball bounces around, the pet chases it, happiness increases; drag the ball yourself to tease it |
 | **Jumping** | The pet hops in place with a happy bounce |
 | **Stats** | Open a live card with hunger and happiness bars; it follows the pet and updates as you watch |
-| **Remove pet** | Remove that pet from the desktop; its stats stay saved, and the tray's Add pet brings it back |
+| **Remove pet** | Remove that pet from the desktop; its stats stay saved, and the tray brings it back |
 | **Tray: Show/Hide pets** | Hide every pet without quitting |
-| **Tray: Add pet** | Open another installed pet |
+| **Tray: Add `<pet>`** | Open another installed pet |
 | **Tray: Quit** | Save stats and exit |
 
 ### Break reminders
 
-The pets watch how long you have been at the screen. After 50 minutes without a
-pause they pop up a bubble with a gentle break suggestion, and repeat it every
-30 minutes while you keep going. Five idle minutes of keyboard and mouse count
-as a break and restart the clock, so a walk or a coffee counts. The reminder
-never changes stats, wakes a sleeping pet or interrupts eating and play.
+After 50 minutes without a pause every pet shows a bubble with a gentle break
+suggestion, and repeats it every 30 minutes while you keep going. Five idle
+minutes count as a break and restart the clock. The reminder never changes
+stats, wakes a sleeping pet or interrupts eating and play. The timings live in
+the `BREAK` object at the top of `resources/controller.js`.
 
 ### Stats
 
-The right-click **Stats** card shows the current activity, both bars and a mood
-line without stopping the pet. `desktop-pets stats` prints the saved values
-from the terminal instead.
+Hunger and happiness are `0-100`:
 
-Hunger and happiness are both `0-100`.
-
-- Awake hunger decays about 1 point every 40 seconds; happiness about 1 point
+- Awake hunger decays about 1 point every 40 seconds, happiness about 1 point
   every 70 seconds. Sleeping slows both by 80%.
 - Hunger below 30 makes the pet look hungry, occasionally play its hungry
-  animation, and show a small speech bubble.
-- Feeding adds 35 hunger, and the snack is the pet's own food: fish for the
-  cat, meat for the golden retriever and lion, grass for the elephant. Playing adds
-  happiness, jumping gives a tiny boost, and petting gives another.
-- Stats are saved every 15 seconds and on quit. After the app was closed, the
-  pet loses at most 55 hunger and 45 happiness, based on elapsed time and capped
-  at 7 days. Stats never go below zero - pets cannot die.
+  animation and show a speech bubble.
+- Feeding adds 35 hunger (and 4 happiness), playing adds 7 happiness, petting
+  adds 1.5, jumping a small boost.
+- Stats are saved every 15 seconds and on quit. After the app was closed the pet
+  loses at most 55 hunger and 45 happiness, based on elapsed time and capped at
+  7 days. Stats never go below zero - pets cannot die.
 
-Saved data lives in:
+## Data and configuration
+
+State lives in one JSON file per platform:
 
 | Platform | Location |
 | --- | --- |
-| macOS | `~/Library/Application Support/desktop-pets/state.json` |
-| Windows | `%APPDATA%\desktop-pets\state.json` |
-| Linux | `${XDG_CONFIG_HOME:-~/.config}/desktop-pets/state.json` |
+| macOS | `~/Library/Application Support/io.github.desktoppets.app/state.json` |
+| Windows | `%APPDATA%\io.github.desktoppets.app\state.json` |
+| Linux | `${XDG_CONFIG_HOME:-~/.config}/io.github.desktoppets.app/state.json` |
 
-Set `DESKTOP_PETS_DATA_DIR` to use a different folder. This is handy for trying
-a pet with fresh stats:
+The folder name is the `applicationId` in `neutralino.config.json`; the
+Neutralino runtime chooses the location and the CLI resolves the same path, so
+`desktop-pets stats` always agrees with the running app. Stats saved by the old
+Electron build (`.../desktop-pets/state.json`) are copied across the first time
+the new app or CLI looks for state.
+
+Everything else in that folder is runtime coordination (`ipc.json`, `init.json`,
+`running.json`, per-pet inbox files) and can be deleted while the app is closed.
+
+| Variable | Effect |
+| --- | --- |
+| `DESKTOP_PETS_DATA_DIR` | Use a different data folder for both the app and the CLI |
+| `DESKTOP_PETS_DEBUG=1` | Write `debug.log` in the data folder and log IPC traffic |
+| `DESKTOP_PETS_PETS_DIR` | Look for pet packs in another folder (CLI and loader only) |
 
 ```bash
-DESKTOP_PETS_DATA_DIR=/tmp/my-pets desktop-pets run cat
+DESKTOP_PETS_DATA_DIR=/tmp/my-pets node bin/cli.js run cat
 ```
+
+Set `DESKTOP_PETS_DATA_DIR` as an environment variable in your shell profile to
+make it stick; the app reads it when it starts.
 
 ## Adding a pet
 
@@ -248,7 +283,7 @@ pets/
 ```
 
 The folder name is the id you pass to the CLI. Nothing else needs to change:
-the app validates the pack on load, lists it in the tray, and starts it.
+the app validates the pack on load, lists it in the tray and can start it.
 
 ### `pet.json`
 
@@ -280,239 +315,189 @@ the app validates the pack on load, lists it in the tray, and starts it.
 | --- | --- |
 | `name` | Display name in the tray and menus |
 | `description`, `author`, `version` | Optional pack metadata |
-| `frameWidth`, `frameHeight` | Size of one frame in the sprite sheet, in pixels |
-| `scale` | Display scale; `3` turns a 48x48 frame into a 144x144 sprite |
-| `bottomPadding` | Gap between the pet and the bottom of its window (default `8`) |
+| `frameWidth`, `frameHeight` | Size of one frame in the sprite sheet, in pixels (8-1024) |
+| `scale` | Display scale, 1-12; `3` turns a 48x48 frame into a 144x144 sprite |
+| `bottomPadding` | Gap between the pet and the bottom of its window (default `8`, 0-64) |
 | `food` | Snack dropped on Feed: `meat`, `fish`, `grass` or `seeds` (default `meat`) |
 | `animations` | One entry per required state |
 
-Each animation needs:
+Each animation needs a `file` (a plain `.png` name in the same folder, no paths),
+`frames` (1-120, horizontal strip) and `fps` (`0-60`). The image width **must**
+equal `frameWidth * frames` and its height must equal `frameHeight`.
 
-- `file` - a PNG in the same folder, horizontal strip of frames.
-- `frames` - number of frames in the strip. The image width **must** equal
-  `frameWidth * frames`, and its height must equal `frameHeight`.
-- `fps` - playback speed. Fractions such as `1.5` are allowed.
+A pack is data only: it cannot contain JavaScript, and the loader rejects it if
+it tries. Packs are also limited to 8 MB per sheet, 32 MB in total and 16
+megapixels per sheet, and metadata strings are capped at 200 characters
+(1000 for descriptions) - all far above what a hand-drawn pixel pet needs.
 
-All eight state names are required. Sprite sheets should have a transparent
-background and keep the pet on the same ground line in every frame. The engine
-starts each animation at frame 0 and loops it.
-
-`walk-left.png` and `walk-right.png` are separate sheets, so no runtime
-mirroring is needed - draw the pet facing the direction of travel.
-
-The starter art is generated by:
-
-```bash
-npm run sprites
-```
-
-You can replace any PNG (or the whole pack) with real art; the engine only reads
-`pet.json`. The generator is a convenient reference and a way to create new
-placeholder packs. See [CONTRIBUTING.md](CONTRIBUTING.md) for the PR checklist.
+The starter art is generated by `npm run sprites`. You can replace any PNG (or
+the whole pack) with real art; the engine only reads `pet.json`.
+[CONTRIBUTING.md](CONTRIBUTING.md) has the full pack guide and PR checklist, and
+[ARTWORK-LICENSE.md](ARTWORK-LICENSE.md) explains what art may be submitted.
 
 ## Platform notes
+
+### Support levels
+
+| Platform | Status | Notes |
+| --- | --- | --- |
+| macOS 11+ (arm64, x64) | **Supported** | Developed and verified here: windows, tray, drag, click-through, quit |
+| Windows 10/11 (x64) | **Supported, not verified by the maintainer** | The same code paths exist; no Windows machine was available to run the current release |
+| Linux x64/arm64/armhf, X11 + compositor | **Supported, not verified by the maintainer** | Needs a compositing WM for transparency |
+| Linux Wayland | **Experimental** | Transparency, click-through and idle detection depend on the compositor |
+| Linux without a compositor, containers, headless | **Unsupported** | Windows render opaque and the tray may be missing |
+
+### macOS
+
+- The Dock icon is hidden and the app is driven from the menu bar.
+- Release archives are **not signed or notarized yet**. macOS quarantines
+  downloaded binaries: either right-click the app and choose **Open**, or run
+  `xattr -d com.apple.quarantine ./desktop-pets` once. See
+  [packaging](#packaging-and-signing) for the planned signing work.
+- Quit from the tray or a pet's right-click menu. The tray is built once per
+  run; removal and addition are reflected in the pet windows instead (a
+  Neutralino limitation on macOS).
 
 ### Windows
 
 - Works on Windows 10 and 11. The pet window is excluded from the taskbar.
-- Transparency and click-through use a polling alpha hit test; the cursor is
-  checked about every 45 ms, so a click in the first few milliseconds of moving
-  onto the pet can pass through. This is intentional and keeps the desktop
-  usable.
-- The tray icon lives in the notification area. Left-click toggles pets;
-  right-click opens the menu.
-
-### macOS
-
-- The Dock icon is hidden; the app lives in the menu bar with the pet windows
-  above normal windows. The pet windows request visibility on every Space,
-  including full-screen spaces.
-- Normal play needs no special permissions. The smoke test captures only its own
-  windows, not the screen.
-- Quit from the tray menu or a pet's context menu.
+- The tray icon lives in the notification area.
+- Release archives are unsigned, so SmartScreen shows "Windows protected your
+  PC" the first time. Choose **More info -> Run anyway**. Code signing is
+  planned; see [packaging](#packaging-and-signing).
 
 ### Linux
 
 - **Transparency requires a compositing window manager.** GNOME, KDE Plasma and
   most modern desktops composite by default; minimal X11 setups without a
-  compositor will show a black or opaque window behind the pet. Install and run
-  a compositor (for example `picom`) if needed.
-- **Wayland** transparency and click-through depend on the compositor and
-  Electron's Wayland support. If pets render as an opaque rectangle or clicks
-  do not pass through, log in with an X11/XWayland session or try a different
-  compositor. This is an upstream platform limitation, not a pet setting.
+  compositor show an opaque window behind the pet (install `picom`).
+- **Wayland**: transparency, click-through and idle detection depend on the
+  compositor and are experimental. If pets render as an opaque rectangle, log
+  into an X11/XWayland session.
 - **Tray icons** on GNOME need an AppIndicator extension such as
-  `gnome-shell-extension-appindicator`. On distributions without a tray, use a
-  pet's right-click **Quit** menu instead.
-- **Break reminders** read the system idle time from Electron's `powerMonitor`.
-  Some Wayland compositors report no idle time, which turns the reminders off
-  for that session; an X11/XWayland session restores them.
-- Electron's usual Linux runtime libraries are required (`libnss3`,
-  `libatk-bridge2.0-0`, `libgtk-3-0`, etc.). Most desktop distributions already
-  have them.
-- Running as root or in a container may require `--no-sandbox`, which
-  `desktop-pets` does not add automatically for security reasons.
+  `gnome-shell-extension-appindicator`. Without a tray, use a pet's right-click
+  **Quit**.
+- **Break reminders** read system idle time; some Wayland compositors report
+  none, which turns reminders off for that session.
+- Running as root or inside a container is unsupported.
 
 ### Multi-monitor
 
-Pets spawn on the primary display's work area and walk within it. They avoid the
-taskbar/Dock because the work area is used, not the full screen. Per-display
-pets are on the roadmap.
+Pets use the **primary display's work area**, measured once when the app
+starts. The engine clamps every position to those bounds, so a pet can never be
+stranded off-screen (negative coordinates from a display arranged left of the
+main one included). Dragging a pet onto a second monitor is not supported yet.
+Because the area is captured at launch, restart the app after changing display
+arrangement, resolution or scaling.
 
 ## Troubleshooting
 
 **The command returned immediately and no pet appeared.**
-That is expected: Electron is detached. Check your menu bar / system tray and
-use **Show pets**. If the tray icon is missing on Linux, see the platform notes.
+That is expected: the app is detached. Wait a moment, then check the tray (or
+the menu bar) and choose **Show pets**.
+
+**`desktop-pets run cat` says the runtime is missing.**
+The npm package does not include platform binaries. Use an extracted release
+archive, or in a checkout run `npm run runtime` once.
 
 **No pets are listed.**
-Run `desktop-pets list` and check that the npm package installed the `pets/`
-folder. If you are developing locally, run `npm run sprites` to generate the
-starter art.
+Run `desktop-pets list`. In a checkout the `pets/` folder may be empty; run
+`npm run sprites` to regenerate the starter art.
 
-**The pet is running but the stats reset did not apply.**
+**The stats reset did not apply.**
 `desktop-pets reset cat` writes the state file, but a running app keeps its
 in-memory stats and saves them again. Quit and relaunch the pet after resetting.
 
 **A pet pack does not appear.**
-The loader validates `pet.json`, required animations, PNG headers and frame
-counts. The CLI detaches the app, so its logs are not visible; run
-`npm start -- --pets <id>` in a terminal to see loader errors, or run `npm test`
-after adding the pack. Restart the app after installing a new pack so the tray
-menu is rebuilt.
+The loader validates `pet.json`, the required animations, PNG headers, frame
+counts and the size limits. Run `npm test` after adding a pack, or
+`DESKTOP_PETS_DEBUG=1 npm run dev` and read `debug.log` in the data folder.
+Restart the app after installing a new pack.
+
+**Pet windows are invisible or duplicated after an update.**
+Quit all pets with `npm run stop` (or the tray), then start again. Stale runtime
+processes from an old version can keep the tray icon.
 
 **I want to start over.**
+
 ```bash
 desktop-pets reset cat
-rm -rf "$HOME/Library/Application Support/desktop-pets"   # macOS
+rm -rf "$HOME/Library/Application Support/io.github.desktoppets.app"   # macOS
 ```
 
-## Development
+## Performance
+
+Pets are meant to sit on a desktop for hours, so idling is cheap:
+
+- The behavior simulation ticks at 25 Hz inside the controller; a pet window is
+  only moved when its rounded position changes.
+- The controller writes one shared `ipc.json` and pet windows poll it at ~23 Hz,
+  instead of a message per window per frame. Hiding the controller throttles
+  timers to ~1 Hz, which is why it stays a shown 1x1 transparent window.
+- The renderer draws on the next sprite frame (3-8 per second) rather than
+  requesting 60 animation frames per second.
+- A sitting pet sends no state changes at all.
+
+These are design properties, not benchmarks: no CPU or memory profile has been
+recorded yet for 1, 5, 10 or 20 pets, so treat high pet counts as untested on
+low-end hardware.
+
+## Packaging and signing
 
 ```bash
-git clone https://github.com/Deepak-prajapati7/desktop-pets.git
-cd desktop-pets
-npm install
-npm run sprites
-npm start -- --pets cat dog
-
-npm test        # engine, persistence and pet-loader unit tests
-npm run smoke   # launches real Electron windows, feeds/plays, captures screenshots
-npm run pack    # compressed release archives in dist/ (add -- --all for every platform)
+npm run runtime                 # fetch the runtime binaries (once)
+npm run pack                    # current platform -> dist/desktop-pets-<platform>.tar.gz
+npm run pack -- --all           # all seven platforms
 ```
 
-`npm run pack` writes `dist/desktop-pets-<platform>.tar.gz` containing just the
-runtime binary, config, `resources/`, `src/`, `pets/` and `assets/`. A single
-platform is about 1 MB compressed (2.8 MB uncompressed); all seven platforms
-together are about 8.3 MB.
+Each archive contains the runtime binary for that platform, the launcher
+(`desktop-pets` and `desktop-pets.cmd`), `neutralino.config.json`, `package.json`,
+`bin/cli.js`, `resources/`, `src/`, `pets/` and `assets/`. A single archive is
+about 1 MB compressed (2.8 MB runtime). `npm run pack` writes into `dist/`, which
+is git-ignored.
 
-The break reminder timings live in the `BREAK` object at the top of
-`src/main.js` (50 minutes of use, repeat every 30 minutes, 5 idle minutes to
-reset the clock, 20 second poll). Change them there; the engine itself only
-shows the bubble via `PetEngine.remind()`.
+Signing is **not** implemented:
 
-`npm run smoke` prints a temp folder containing `idle-cat.png`, `idle-dog.png`,
-`food.png`, `feeding.png`, `feeding-right.png`, `playing.png`, `sleeping.png`,
-`hungry.png`, `happy.png`, `stats.png` and a JSON state report. It uses a throwaway data folder, so it will
-not touch your saved pets.
+- **macOS**: a release should be built with a Developer ID Application
+  certificate, hardened runtime and `com.apple.security.cs.allow-jit` if the
+  webview needs it, then notarized with `notarytool` and stapled. The archive
+  should be attached to a GitHub release. Until then users see the quarantine
+  prompt described above.
+- **Windows**: sign `neutralino-win_x64.exe` (or the packaged archive) with an
+  EV/OV certificate and timestamp it; this also clears most SmartScreen
+  warnings.
 
-### Project structure
+Nothing in this repository claims signed builds.
 
-```text
-desktop-pets/
-├── package.json
-├── bin/
-│   └── cli.js
-├── src/
-│   ├── main.js              Electron windows, tray, menus, drag, hit testing
-│   ├── preload.js           contextBridge API for the sandboxed renderer
-│   ├── stats-preload.js     narrow preload for the stats card window
-│   ├── pet-engine.js        Stats + state machine (no Electron, fully testable)
-│   ├── pet-loader.js        pet.json validation and pack discovery
-│   ├── store.js             Atomic JSON persistence and offline decay
-│   └── renderer/
-│       ├── index.html
-│       ├── renderer.js
-│       ├── styles.css
-│       ├── stats.html       live hunger/happiness card
-│       ├── stats.js
-│       └── stats.css
-├── pets/
-│   ├── cat/
-│   ├── dog/
-│   ├── elephant/
-│   └── lion/
-├── scripts/
-│   ├── generate-placeholder-sprites.js
-│   └── smoke.js
-├── test/
-│   ├── pet-engine.test.js
-│   ├── pet-loader.test.js
-│   └── store.test.js
-├── assets/
-│   └── tray-icon.png
-├── README.md
-├── CONTRIBUTING.md
-└── LICENSE
-```
+## Release process
 
-The engine is intentionally free of Electron and DOM code. It owns behavior,
-physics and stats; the main process applies window positions and click-through;
-the renderer draws snapshots. This is what makes the game rules easy to test.
+1. Update `version` in `package.json` and `neutralino.config.json`.
+2. Run `npm test && npm run lint && npm run format:check`.
+3. Run `npm run pack -- --all` and sanity-check one archive by extracting and
+   launching it.
+4. Tag the release and attach the archives to a GitHub release with highlights.
+5. Keep `CHANGELOG`-style notes in the release body; there is no npm publish
+   step yet.
 
-### Desktop cost
+## Privacy
 
-Pets are meant to sit on a desktop for hours, so idling is close to free:
-
-- the simulation runs at 25 steps per second, and a pet only moves its window
-  when the rounded position actually changes;
-- the main process sends a snapshot only when something visible changed (state,
-  sprite offset, bubble, food, ball), so a sitting pet sends no IPC at all;
-- the renderer draws on the next sprite frame (3-8 per second) instead of
-  requesting 60 animation frames per second;
-- the hover scan only reruns when the cursor or a pet moved, and it is skipped
-  entirely while the pets are hidden from the tray.
-
-Keep that in mind when adding per-frame work: anything running every tick is
-multiplied by every open pet and every display refresh.
-
-### Publishing to npm
-
-```bash
-npm login
-npm test
-npm run smoke
-npm publish --dry-run   # inspect exactly which files will ship
-npm publish
-```
-
-`prepublishOnly` runs the unit tests before every publish, so a broken engine
-cannot be shipped by accident.
-
-Only `bin/`, `src/`, `pets/`, `assets/`, `scripts/` and the docs are published
-thanks to the `files` field. Tests and local smoke output are not part of the
-package.
-
-## Roadmap
-
-- [ ] More starter pet packs (rabbit, fox, frog, panda)
-- [ ] Accessories: hats, beds, toys and seasonal skins
-- [ ] Per-display pets and walking across monitors
-- [ ] Drag-to-feed and a snack inventory
-- [ ] Pet-to-pet interactions when windows meet
-- [ ] Optional sound effects with a mute switch
-- [ ] A community pet-pack gallery and `desktop-pets install <pack>`
-- [ ] Auto-update checks and signed platform builds
-- [ ] Reduced-motion and scale accessibility settings
-- [ ] More tests for window hit testing and tray behavior
+No accounts, no telemetry, no analytics, no crash reporting, no remote code and
+no network requests at runtime: the app only reads its own files on disk.
+Everything the app saves stays in the data folder listed above. `npm run
+runtime`, `npm run pack` and `npm ci` use the network because they download
+build tools; the app itself does not.
 
 ## Contributing
 
 Pet packs, bug reports and code contributions are welcome. Read
-[CONTRIBUTING.md](CONTRIBUTING.md) for the step-by-step pet pack guide and PR
-checklist. By contributing you agree your work is licensed under the MIT
-License.
+[CONTRIBUTING.md](CONTRIBUTING.md) for the pack guide and PR checklist, and
+[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for the expected behavior. Security
+reports go through [SECURITY.md](SECURITY.md).
 
 ## License
 
-[MIT](LICENSE) © 2026 desktop-pets contributors
+Code is [MIT](LICENSE) © 2026 desktop-pets contributors. The bundled sprite art
+is original placeholder artwork created by `scripts/generate-placeholder-sprites.js`
+and is released under the same MIT license - see
+[ARTWORK-LICENSE.md](ARTWORK-LICENSE.md). No third-party characters, brands or
+game assets are included.
