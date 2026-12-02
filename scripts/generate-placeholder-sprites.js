@@ -452,7 +452,6 @@ function drawLeg(frame, style, x, top, height, far) {
   if (height <= 0) return;
 
   if (style.thinLegs) {
-    // Birds have skinny legs instead of paws.
     frame.rect(x, top, 2, height, style.outline);
     frame.rect(x, top, 1, Math.max(1, height - 1), far ? style.furDark : style.leg);
     return;
@@ -460,9 +459,11 @@ function drawLeg(frame, style, x, top, height, far) {
 
   const color = style.leg || (far ? style.furDark : style.fur);
   const paw = style.paws ? style.belly : far ? style.furDark : style.furLight;
-  frame.rect(x - 1, top, 5, height, style.outline);
-  frame.rect(x, top, 3, Math.max(1, height - 1), color);
-  frame.rect(x, top + height - 2, 3, 2, paw);
+  // Chubby rounded paw-legs for a cuter silhouette.
+  frame.rect(x - 1, top, 6, height, style.outline);
+  frame.rect(x, top, 4, Math.max(1, height - 1), color);
+  frame.ellipse(x + 1.5, top + height - 1, 2.5, 1.5, style.outline);
+  frame.rect(x, top + height - 2, 4, 2, paw);
 }
 
 function drawRaisedPaw(frame, style, x, top, far) {
@@ -569,49 +570,67 @@ function drawHead(frame, style, hx, hy, mood = 'open', options = {}) {
 
   drawEars(frame, style, hx, hy, droop);
 
-  frame.ellipse(hx, hy, 9, style.muzzleLong ? 8.5 : 9, style.outline);
-  frame.ellipse(hx, hy, 8, style.muzzleLong ? 7.6 : 8, style.fur);
+  frame.ellipse(hx, hy, 9.8, style.muzzleLong ? 9 : 9.5, style.outline);
+  frame.ellipse(hx, hy, 8.8, style.muzzleLong ? 8 : 8.5, style.fur);
+  // Soft top-head highlight for a plush chibi look.
+  frame.ellipse(hx - 1, hy - 5.5, 4.5, 1.8, style.furLight);
 
   if (style.muzzleLong) {
-    // A golden retriever's muzzle pushes forward from the head instead of
-    // sitting under it: cream snout, dark nose, cream chin.
     frame.ellipse(hx + 3.5, hy + 4, 5.4, 3.2, style.outline);
     frame.ellipse(hx + 3.5, hy + 4, 4.6, 2.5, style.muzzle);
     frame.ellipse(hx + 1.5, hy + 5.6, 2.4, 1.4, style.muzzle);
   } else {
-    frame.ellipse(hx + 1, hy + 4, 5, 3.5, style.muzzle);
+    frame.ellipse(hx + 1, hy + 4, 5.2, 3.6, style.muzzle);
   }
 
   if (style.stripe) {
     frame.rect(hx - 3, hy - 7, 1, 3, style.stripe);
-    frame.rect(hx + 2, hy - 7, 1, 3, style.stripe);
+    frame.rect(hx + 0, hy - 8, 1, 3, style.stripe);
+    frame.rect(hx + 3, hy - 7, 1, 3, style.stripe);
   } else if (style.brow) {
-    frame.rect(hx - 6, hy - 4, 2, 1, style.brow);
-    frame.rect(hx + 4, hy - 4, 2, 1, style.brow);
+    frame.rect(hx - 6, hy - 5, 2, 1, style.brow);
+    frame.rect(hx + 4, hy - 5, 2, 1, style.brow);
   }
 
-  const eyeY = hy - 2;
+  // Rosy blush cheeks!
+  if (style.cheek) {
+    frame.ellipse(hx - 6.5, hy + 2.5, 1.8, 1.1, style.cheek);
+    frame.ellipse(hx + 6.5, hy + 2.5, 1.8, 1.1, style.cheek);
+  }
+
+  const eyeY = hy - 2.5;
 
   if (mood === 'closed') {
-    frame.rect(hx - 6, eyeY + 1, 3, 1, style.outline);
-    frame.rect(hx + 3, eyeY + 1, 3, 1, style.outline);
-  } else if (mood === 'happy') {
     frame.set(hx - 6, eyeY + 1, style.outline);
-    frame.set(hx - 5, eyeY, style.outline);
-    frame.set(hx - 4, eyeY + 1, style.outline);
+    frame.rect(hx - 5, eyeY + 2, 2, 1, style.outline);
+    frame.set(hx - 3, eyeY + 1, style.outline);
     frame.set(hx + 3, eyeY + 1, style.outline);
-    frame.set(hx + 4, eyeY, style.outline);
-    frame.set(hx + 5, eyeY + 1, style.outline);
+    frame.rect(hx + 4, eyeY + 2, 2, 1, style.outline);
+    frame.set(hx + 6, eyeY + 1, style.outline);
+  } else if (mood === 'happy') {
+    frame.set(hx - 6, eyeY + 2, style.outline);
+    frame.rect(hx - 5, eyeY + 1, 2, 1, style.outline);
+    frame.set(hx - 3, eyeY + 2, style.outline);
+    frame.set(hx + 3, eyeY + 2, style.outline);
+    frame.rect(hx + 4, eyeY + 1, 2, 1, style.outline);
+    frame.set(hx + 6, eyeY + 2, style.outline);
   } else if (mood === 'sad') {
-    frame.rect(hx - 5, eyeY, 2, 2, style.eye);
-    frame.rect(hx + 4, eyeY, 2, 2, style.eye);
+    frame.rect(hx - 6, eyeY, 3, 3, style.eye);
+    frame.rect(hx + 4, eyeY, 3, 3, style.eye);
+    frame.set(hx - 6, eyeY, style.shine);
+    frame.set(hx + 4, eyeY, style.shine);
+    frame.set(hx - 4, eyeY + 2, style.shine);
+    frame.set(hx + 6, eyeY + 2, style.shine);
     frame.rect(hx - 6, eyeY - 2, 2, 1, style.furDark);
     frame.rect(hx + 5, eyeY - 2, 2, 1, style.furDark);
   } else {
-    frame.rect(hx - 5, eyeY, 2, 3, style.eye);
-    frame.rect(hx + 4, eyeY, 2, 3, style.eye);
-    frame.set(hx - 5, eyeY, style.shine);
-    frame.set(hx + 4, eyeY, style.shine);
+    // Big glossy kawaii eyes with dual highlights.
+    frame.rect(hx - 6, eyeY, 3, 4, style.eye);
+    frame.rect(hx + 4, eyeY, 3, 4, style.eye);
+    frame.rect(hx - 6, eyeY, 2, 2, style.shine);
+    frame.rect(hx + 4, eyeY, 2, 2, style.shine);
+    frame.set(hx - 4, eyeY + 3, style.shine);
+    frame.set(hx + 6, eyeY + 3, style.shine);
   }
 
   // Nose, mouth, beak or trunk, depending on the species.
