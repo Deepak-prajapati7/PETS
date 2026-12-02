@@ -853,13 +853,13 @@ test('right-click context menu uses a borderless popup without calling setSize o
 
   assert.equal(createdWindows.length, 2);
   const menuWin = createdWindows[1];
-  assert.match(menuWin.url, /^\/resources\/pet-menu\.html\?wid=cat&seq=1&sleep=/);
+  assert.equal(menuWin.url, '/resources/pet-menu.html?wid=cat');
   assert.equal(menuWin.opts.borderless, true);
   assert.equal(menuWin.opts.alwaysOnTop, true);
 
   const afterOpenIpc = JSON.parse(files.get(`${dataDir}/ipc.json`));
   assert.equal(afterOpenIpc.pets.cat.y, startY, 'opening context menu must not move the pet');
-  assert.deepEqual(afterOpenIpc.menu, { name: 'cat', seq: 1 });
+  assert.deepEqual(afterOpenIpc.menu, { name: 'cat', seq: 1, sleeping: false });
 
   files.set(`${dataDir}/inbox-cat.jsonl`, `${JSON.stringify({ type: 'menu-closed', seq: 1 })}\n`);
   await inboxInterval.fn();
