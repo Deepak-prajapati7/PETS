@@ -23,6 +23,15 @@
 
   function dataDirFromArgs(args) {
     for (const arg of Array.isArray(args) ? args : []) {
+      const uriMatch = /^--desktop-pets-data-dir-uri=(.+)$/.exec(arg);
+      if (uriMatch) {
+        try {
+          const decoded = decodeURIComponent(uriMatch[1]);
+          if (isValidDataDir(decoded)) return decoded;
+        } catch {
+          /* ignore malformed URI */
+        }
+      }
       const match = /^--desktop-pets-data-dir=(.+)$/.exec(arg);
       if (match && isValidDataDir(match[1])) return match[1];
     }
@@ -555,8 +564,9 @@
         // Hidden windows inherit the controller's hidden mode and have their
         // timers suspended, so pet windows must ask to be shown.
         hidden: false,
-        // Keep the app on the same data folder the controller uses.
-        processArgs: `--desktop-pets-data-dir=${DATA_DIR}`,
+        // Keep the app on the same data folder the controller uses (URI-encoded
+        // so spaces in paths like "Application Support" are never split by Neutralino).
+        processArgs: `--desktop-pets-data-dir-uri=${encodeURIComponent(DATA_DIR)}`,
       });
       log(`${entry.pet.name} window created`);
       await dbg('window created for', entry.name);
@@ -935,7 +945,7 @@
         minimizable: false,
         exitProcessOnClose: false,
         hidden: false,
-        processArgs: `--desktop-pets-data-dir=${DATA_DIR}`,
+        processArgs: `--desktop-pets-data-dir-uri=${encodeURIComponent(DATA_DIR)}`,
       });
     } catch (error) {
       statsWindows.delete(entry.name);
@@ -1031,12 +1041,18 @@
 
   // `desktop-pets run <pet...>` passes its selection through this variable; a
   // plain launch reopens whatever was running last time.
+  const launchArg = (Array.isArray(window.NL_ARGS) ? window.NL_ARGS : []).find((arg) =>
+    typeof arg === 'string' && arg.startsWith('--desktop-pets-launch=')
+  );
+  const launchSelection = launchArg
+    ? launchArg.slice('--desktop-pets-launch='.length)
+    : String((await Neutralino.os.getEnv('DESKTOP_PETS_LAUNCH')) || '');
   const requested = [
     ...new Set(
-      String((await Neutralino.os.getEnv('DESKTOP_PETS_LAUNCH')) || '')
+      launchSelection
         .split(',')
         .map((id) => id.trim())
-        .filter((id) => petIds.includes(id))
+        .filter((id) => isSafeId(id) && petIds.includes(id))
     ),
   ];
 
@@ -1145,6 +1161,18 @@
   try {
     let customDir = '';
     for (const arg of Array.isArray(window.NL_ARGS) ? window.NL_ARGS : []) {
+      const uriMatch = /^--desktop-pets-data-dir-uri=(.+)$/.exec(arg);
+      if (uriMatch) {
+        try {
+          const decoded = decodeURIComponent(uriMatch[1]);
+          if (!decoded.includes('\0')) {
+            customDir = decoded;
+            break;
+          }
+        } catch {
+          /* ignore */
+        }
+      }
       const match = /^--desktop-pets-data-dir=(.+)$/.exec(arg);
       if (match && !match[1].includes('\0')) {
         customDir = match[1];

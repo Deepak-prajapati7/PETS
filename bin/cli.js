@@ -159,19 +159,35 @@ function appIsRunning(name) {
   return false;
 }
 
-function runningPetIds() {
+function runningPetIds(updatedAfter = 0) {
   try {
-    const record = JSON.parse(fs.readFileSync(path.join(store.getDataDir(), 'running.json'), 'utf8'));
+    const file = path.join(store.getDataDir(), 'running.json');
+    if (updatedAfter > 0 && fs.statSync(file).mtimeMs < updatedAfter - 5) return [];
+    const record = JSON.parse(fs.readFileSync(file, 'utf8'));
     return Array.isArray(record && record.pets) ? record.pets : [];
   } catch {
     return [];
   }
 }
 
-async function waitForPets(names, timeoutMs = 15000) {
+async function waitForPets(names, timeoutMs = 15000, startedAfter = 0) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const running = new Set(runningPetIds());
+    if (startedAfter > 0) {
+      try {
+        const lock = JSON.parse(
+          fs.readFileSync(path.join(store.getDataDir(), 'controller.lock'), 'utf8')
+        );
+        if (!lock || Number(lock.startedAt) < startedAfter) {
+          await new Promise((resolve) => setTimeout(resolve, 150));
+          continue;
+        }
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        continue;
+      }
+    }
+    const running = new Set(runningPetIds(startedAfter));
     if (names.every((name) => running.has(name))) return true;
     await new Promise((resolve) => setTimeout(resolve, 150));
   }
@@ -230,6 +246,7 @@ async function launch(names, petsById) {
     args.push(`--desktop-pets-data-dir=${path.resolve(process.env.DESKTOP_PETS_DATA_DIR)}`);
   }
 
+  const launchStartedAt = Date.now();
   let child;
   try {
     child = spawn(runtime.binary, args, {
@@ -249,7 +266,7 @@ async function launch(names, petsById) {
   });
   child.unref();
 
-  if (!(await waitForPets(names))) {
+  if (!(await waitForPets(names, 15000, launchStartedAt))) {
     fail(`Desktop Pets did not start ${labels}. Check the Desktop Pets debug log for startup errors.`);
     return;
   }

@@ -18,6 +18,15 @@
 
   function dataDirFromArgs(args) {
     for (const arg of Array.isArray(args) ? args : []) {
+      const uriMatch = /^--desktop-pets-data-dir-uri=(.+)$/.exec(arg);
+      if (uriMatch) {
+        try {
+          const decoded = decodeURIComponent(uriMatch[1]);
+          if (!V || V.isSafeDataDir(decoded)) return decoded;
+        } catch {
+          /* ignore malformed URI */
+        }
+      }
       const match = /^--desktop-pets-data-dir=(.+)$/.exec(arg);
       if (match && (!V || V.isSafeDataDir(match[1]))) return match[1];
     }

@@ -73,10 +73,15 @@ async function main() {
 
     drawFoodIcon(pet.food);
 
+    const assetsBase =
+      typeof window !== 'undefined' && window.location && window.location.href
+        ? new URL(init.assetsUrl, window.location.href)
+        : new URL(init.assetsUrl);
+
     await Promise.all(
       Object.entries(pet.animations).map(async ([state, definition]) => {
         const image = new Image();
-        image.src = new URL(definition.file, init.assetsUrl).href;
+        image.src = new URL(definition.file, assetsBase).href;
         if (typeof image.decode === 'function') await image.decode();
         else {
           await new Promise((resolve, reject) => {
