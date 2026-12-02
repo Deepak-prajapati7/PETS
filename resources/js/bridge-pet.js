@@ -70,8 +70,6 @@
     visible: true,
     closing: false,
     dragging: false,
-    menuOpen: false,
-    menuShift: 0,
     sleeping: false,
     lastSnapshotKey: '',
   };
@@ -82,7 +80,6 @@
   let lastSnapshotFile = null;
   let takingSnapshot = false;
   let pollInFlight = false;
-  let menuBusy = false;
 
   // -------------------------------------------------------------------------
   // Low-level helpers
@@ -124,108 +121,14 @@
   }
 
   // -------------------------------------------------------------------------
-  // Pet action menu (rendered inside this window, which grows to fit it)
+  // Window lifecycle listeners
   // -------------------------------------------------------------------------
-
-  const menu = document.getElementById('menu');
-  const sleepButton = menu && menu.querySelector('[data-act="sleep"]');
-
-  async function growForMenu() {
-    const base = state.windowSize || (await Neutralino.window.getSize());
-    if (!base || !base.width || !base.height) return;
-    const box = menu.getBoundingClientRect();
-    const extra = Math.ceil(box.height) + 10;
-    const width = Math.max(base.width, 210);
-    const height = base.height + extra;
-    const pos = await Neutralino.window.getPosition();
-    state.menuShift = height - base.height;
-
-    // The pet is anchored to the window's bottom edge, so growing upwards
-    // keeps it exactly where it was on screen.
-    await Neutralino.window.setSize({ width, height, resizable: false });
-    await Neutralino.window.move(pos.x, Math.max(0, pos.y - state.menuShift));
-  }
-
-  async function shrinkAfterMenu() {
-    if (!state.menuShift) return;
-    const base = state.windowSize;
-    if (!base) return;
-    const pos = await Neutralino.window.getPosition();
-    await Neutralino.window.setSize({ width: base.width, height: base.height, resizable: false });
-    const nextY = pos.y + state.menuShift;
-    await Neutralino.window.move(pos.x, nextY);
-    lastWinX = pos.x;
-    lastWinY = nextY;
-    state.menuShift = 0;
-  }
-
-  async function openMenu() {
-    if (!menu || state.menuOpen || menuBusy) return;
-    menuBusy = true;
-    try {
-      state.menuOpen = true;
-      if (sleepButton) sleepButton.textContent = state.sleeping ? 'Wake' : 'Sleep';
-      menu.hidden = false;
-      await growForMenu();
-    } finally {
-      menuBusy = false;
-    }
-  }
-
-  async function closeMenu() {
-    if (!menu || !state.menuOpen || menuBusy) return;
-    menuBusy = true;
-    try {
-      state.menuOpen = false;
-      menu.hidden = true;
-      await shrinkAfterMenu();
-    } finally {
-      menuBusy = false;
-    }
-  }
-
-  async function runMenuItem(action) {
-    await closeMenu();
-    if (action === 'sleep') {
-      await send({ type: 'toggle-sleep' });
-      return;
-    }
-    if (action === 'stats') {
-      await send({ type: 'stats' });
-      return;
-    }
-    if (action === 'remove') {
-      await send({ type: 'remove' });
-      return;
-    }
-    if (action === 'quit') {
-      await send({ type: 'quit' });
-      return;
-    }
-    if (V && V.safeAction({ type: action })) {
-      await send({ type: action });
-    }
-  }
 
   Neutralino.events.on('windowClose', () => {
     debugLog('windowClose event');
     shutdown();
   });
   window.addEventListener('beforeunload', () => debugLog('beforeunload'));
-
-  if (menu) {
-    menu.addEventListener('click', (event) => {
-      const button = event.target.closest('button[data-act]');
-      if (button) runMenuItem(button.dataset.act);
-    });
-    window.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') closeMenu();
-    });
-    window.addEventListener('blur', () => closeMenu());
-    window.addEventListener('pointerdown', (event) => {
-      if (state.menuOpen && !event.target.closest('#menu')) closeMenu();
-    });
-  }
 
   // -------------------------------------------------------------------------
   // Dragging: the window follows the real cursor because it moves itself.
@@ -253,7 +156,7 @@
   }
 
   window.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0 || state.menuOpen) return;
+    if (event.button !== 0) return;
     drag = {
       startX: event.screenX,
       startY: event.screenY,
@@ -366,7 +269,6 @@
     // While the user drags, the cursor owns the window position.
     if (
       !state.dragging &&
-      !state.menuOpen &&
       typeof entry.x === 'number' &&
       typeof entry.y === 'number' &&
       Number.isFinite(entry.x) &&
@@ -536,7 +438,7 @@
       if (!safe || typeof safe.type !== 'string') return { ok: false, error: 'invalid action' };
       if (safe.type === 'context-menu') {
         await debugLog('context-menu requested');
-        await openMenu();
+        await send({ type: 'context-menu' });
         return { ok: true };
       }
       if (safe.type === 'pet') {

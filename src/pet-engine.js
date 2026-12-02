@@ -31,7 +31,9 @@ const TUNING = Object.freeze({
   idleMinMs: 2600,
   idleMaxMs: 6000,
   walkSpeed: 46, // screen pixels per second
+  walkVerticalSpeed: 28, // vertical desktop roam pixels per second
   runSpeed: 210, // screen pixels per second while sprinting
+  runVerticalSpeed: 95, // vertical sprint pixels per second
   runMinMs: 1800,
   runMaxMs: 4200,
   jumpVelocity: 620, // upward pixels per second for a hop
@@ -241,7 +243,9 @@ class PetEngine {
     this.running = false;
     this.jumping = false;
     this.velocityY = 0;
-    // Horizontal sprite spans of the other pets, supplied by the main process.
+    this.walkVy = 0;
+    this.jumpFloorY = this.groundY;
+    // Sprite spans of the other pets, supplied by the main process.
     this.obstacles = [];
   }
 
@@ -430,18 +434,24 @@ class PetEngine {
   updateWalk(now, dt) {
     const direction = this.state === STATES.WALK_RIGHT ? 1 : -1;
     const speed = this.running ? TUNING.runSpeed : TUNING.walkSpeed;
-    const nextX = this.clampX(this.x + direction * speed * (dt / 1000));
+    const seconds = dt / 1000;
+    const nextX = this.clampX(this.x + direction * speed * seconds);
+    const nextY = this.clampY(this.y + this.walkVy * seconds);
 
-    if (this.bumpsIntoPet(nextX)) {
+    if (this.bumpsIntoPet(nextX, nextY)) {
       // Turn around at the other pet instead of walking through it.
+      this.walkVy = -this.walkVy;
       this.flip(-direction, now);
       return;
     }
 
     this.x = nextX;
+    this.y = nextY;
 
     const minX = this.bounds.x;
     const maxX = this.bounds.x + this.bounds.width - this.windowSize.width;
+    const minY = this.bounds.y;
+    const maxY = Math.max(minY, this.groundY);
 
     if (this.x <= minX && direction < 0) {
       this.flip(1, now);
@@ -449,17 +459,24 @@ class PetEngine {
       this.flip(-1, now);
     }
 
+    if (this.y <= minY && this.walkVy < 0) {
+      this.walkVy = Math.abs(this.walkVy);
+    } else if (this.y >= maxY && this.walkVy > 0) {
+      this.walkVy = -Math.abs(this.walkVy);
+    }
+
     if (now >= this.stateUntil) {
       this.running = false;
+      this.walkVy = 0;
       this.startIdle(now, randomBetween(this.random, 1800, 4200));
     }
   }
 
-  /** True when moving to `nextX` would overlap another pet's sprite more. */
-  bumpsIntoPet(nextX) {
+  /** True when moving to `(nextX, nextY)` would overlap another pet's sprite more. */
+  bumpsIntoPet(nextX, nextY = this.y) {
     if (this.obstacles.length === 0) return false;
     const margin = 4;
-    const spriteTop = this.y + this.windowSize.height - this.bottomPadding - this.spriteHeight;
+    const spriteTop = nextY + this.windowSize.height - this.bottomPadding - this.spriteHeight;
     const currentLeft = this.x + this.innerX;
     const currentRight = currentLeft + this.spriteWidth;
     const nextLeft = nextX + this.innerX;
@@ -520,8 +537,19 @@ class PetEngine {
     this.nextDecisionAt = now + durationMs;
   }
 
-  startWalk(now, direction = this.random() < 0.5 ? -1 : 1) {
+  startWalk(now, direction = this.random() < 0.5 ? -1 : 1, verticalVelocity) {
     const state = direction >= 0 ? STATES.WALK_RIGHT : STATES.WALK_LEFT;
+    const maxVertical = this.running ? TUNING.runVerticalSpeed : TUNING.walkVerticalSpeed;
+    if (typeof verticalVelocity === 'number' && Number.isFinite(verticalVelocity)) {
+      this.walkVy = verticalVelocity;
+    } else if (this.groundY <= this.bounds.y) {
+      this.walkVy = 0;
+    } else if (this.y >= this.groundY - 4) {
+      // Bias upward when resting along the bottom so pets explore the full desktop.
+      this.walkVy = (this.random() * 1.4 - 1.1) * maxVertical;
+    } else {
+      this.walkVy = (this.random() * 2 - 1) * maxVertical;
+    }
     this.state = state;
     this.stateStartedAt = now;
     this.stateUntil = now + randomBetween(this.random, TUNING.walkMinMs, TUNING.walkMaxMs);
@@ -548,17 +576,17 @@ class PetEngine {
   }
 
   /**
-   * Hop straight up and fall back to the ground. The window itself moves, so
-   * the sprite only plays a happy face while airborne.
+   * Hop straight up and fall back to the pet's current elevation.
    */
   jump(now = this.now()) {
     if (this.dragging || this.falling || this.jumping) return false;
-    if (this.y < this.groundY) return false;
 
     this.food = null;
     this.ball = null;
     this.running = false;
+    this.walkVy = 0;
     this.jumping = true;
+    this.jumpFloorY = clamp(this.y, this.bounds.y, this.groundY);
     this.velocityY = -TUNING.jumpVelocity;
     this.setState(STATES.HAPPY, now, TUNING.happyReactionMs * 2);
     this.setBubble('Boing!', now, 900);
@@ -570,8 +598,8 @@ class PetEngine {
     this.velocityY += TUNING.fallGravity * seconds;
     this.y += this.velocityY * seconds;
 
-    if (this.y >= this.groundY) {
-      this.y = this.groundY;
+    if (this.y >= this.jumpFloorY) {
+      this.y = this.jumpFloorY;
       this.velocityY = 0;
       this.jumping = false;
       this.setState(STATES.HAPPY, now, TUNING.happyReactionMs);

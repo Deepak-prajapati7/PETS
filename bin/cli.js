@@ -91,7 +91,7 @@ function listRuntimeProcesses(name) {
           '-Command',
           `Get-CimInstance Win32_Process -Filter "Name='${name}'" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress`,
         ],
-        { encoding: 'utf8' }
+        { encoding: 'utf8', windowsHide: true }
       );
       if (out.status === 0 && out.stdout && out.stdout.trim()) {
         const parsed = JSON.parse(out.stdout);
@@ -124,7 +124,11 @@ function listRuntimeProcesses(name) {
 }
 
 function isChildWindowArgs(args) {
-  return args.includes('--url=/resources/pet.html') || args.includes('--url=/resources/stats.html');
+  return (
+    args.includes('--url=/resources/pet.html') ||
+    args.includes('--url=/resources/stats.html') ||
+    args.includes('--url=/resources/pet-menu.html')
+  );
 }
 
 // Neutralino has no single-instance guard of its own: check for a live
@@ -243,7 +247,8 @@ async function launch(names, petsById) {
       fail('DESKTOP_PETS_DATA_DIR is invalid');
       return;
     }
-    args.push(`--desktop-pets-data-dir=${path.resolve(process.env.DESKTOP_PETS_DATA_DIR)}`);
+    const resolvedDir = path.resolve(process.env.DESKTOP_PETS_DATA_DIR);
+    args.push(`--desktop-pets-data-dir-uri=${encodeURIComponent(resolvedDir)}`);
   }
 
   const launchStartedAt = Date.now();
@@ -251,7 +256,7 @@ async function launch(names, petsById) {
   try {
     child = spawn(runtime.binary, args, {
       cwd: appRoot,
-      detached: process.platform !== 'win32',
+      detached: true,
       stdio: 'ignore',
       windowsHide: true,
       env: { ...process.env, DESKTOP_PETS_LAUNCH: names.join(',') },
@@ -353,9 +358,16 @@ async function commandSetup(args) {
 }
 
 function matchesDataDir(procArgs, dataDir, isCustomDir) {
-  const flag = `--desktop-pets-data-dir=${dataDir}`;
-  if (procArgs.includes(flag)) return true;
-  if (!isCustomDir && !procArgs.includes('--desktop-pets-data-dir=')) return true;
+  const plainFlag = `--desktop-pets-data-dir=${dataDir}`;
+  const uriFlag = `--desktop-pets-data-dir-uri=${encodeURIComponent(dataDir)}`;
+  if (procArgs.includes(plainFlag) || procArgs.includes(uriFlag)) return true;
+  if (
+    !isCustomDir &&
+    !procArgs.includes('--desktop-pets-data-dir=') &&
+    !procArgs.includes('--desktop-pets-data-dir-uri=')
+  ) {
+    return true;
+  }
   return false;
 }
 
@@ -404,7 +416,10 @@ async function stopAllRunning(dataDir = store.getDataDir()) {
   for (const pid of remaining) {
     try {
       if (process.platform === 'win32') {
-        spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+        spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], {
+          stdio: 'ignore',
+          windowsHide: true,
+        });
       } else {
         process.kill(pid, 'SIGTERM');
       }

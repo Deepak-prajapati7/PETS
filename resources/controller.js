@@ -98,6 +98,8 @@
 
   const entries = new Map();
   const statsWindows = new Map();
+  let menuSeq = 0;
+  let activeMenu = null;
   // Pets that were removed but whose window may not have noticed yet. The
   // tombstone keeps publishing `closing` long enough for the 40 ms poll in the
   // pet window to see it; without it the flag lived for a few milliseconds and
@@ -151,7 +153,12 @@
       if (NL_OS === 'Windows') {
         const res = await Neutralino.os.execCommand(`tasklist /FI "PID eq ${pid}" /NH`);
         const out = String((res && res.stdOut) || '').toLowerCase();
-        return out.includes(String(pid)) && (out.includes('desktop-pets') || out.includes('neutralino'));
+        return (
+          out.includes(String(pid)) &&
+          (out.includes('desktop-pets') ||
+            out.includes('desktop pets') ||
+            out.includes('neutralino'))
+        );
       }
       const res = await Neutralino.os.execCommand(`ps -p ${pid} -o comm=`);
       const out = String((res && res.stdOut) || '').trim().toLowerCase();
@@ -459,7 +466,7 @@
       }
       pets[name] = { closing: true, visible: false, seq: -1, name };
     }
-    const document = { pets, beat, quitting };
+    const document = { pets, beat, quitting, menu: activeMenu };
     const text = JSON.stringify(document);
     if (!force && text === lastIpcJson) return;
     lastIpcJson = text;
@@ -599,6 +606,7 @@
 
     entries.delete(name);
     statsWindows.delete(name);
+    if (activeMenu && activeMenu.name === name) activeMenu = null;
     await saveAllPets();
     await rememberRunning();
     await rebuildTray();
@@ -724,6 +732,15 @@
         break;
       case 'ball-release':
         entry.engine.releaseBall();
+        break;
+      case 'context-menu':
+        await showContextMenu(entry);
+        break;
+      case 'menu-closed':
+        if (activeMenu && event.seq === activeMenu.seq) {
+          activeMenu = null;
+          await publishIpc(true);
+        }
         break;
       case 'stats':
         await showStats(entry);
@@ -911,8 +928,66 @@
   });
 
   // -------------------------------------------------------------------------
-  // Stats card
+  // Context menu & stats card (separate borderless popups so pet windows
+  // never resize via setSize, which strips borderless mode on macOS)
   // -------------------------------------------------------------------------
+
+  const MENU_SIZE = { width: 216, height: 328 };
+
+  async function showContextMenu(entry) {
+    if (!entry) return;
+    menuSeq += 1;
+    const seq = menuSeq;
+    activeMenu = {
+      name: entry.name,
+      seq,
+      sleeping: Boolean(entry.snapshot && entry.snapshot.sleeping),
+    };
+    await publishIpc(true);
+
+    const petTop =
+      entry.engine.y + entry.windowSize.height - entry.pet.bottomPadding - entry.engine.spriteHeight;
+    const x = Math.round(
+      Math.min(
+        Math.max(
+          entry.engine.x + entry.windowSize.width / 2 - MENU_SIZE.width / 2,
+          screenArea.x + 6
+        ),
+        screenArea.x + screenArea.width - MENU_SIZE.width - 6
+      )
+    );
+    const preferredY = petTop - MENU_SIZE.height - 6;
+    const y = Math.round(
+      preferredY >= screenArea.y + 6
+        ? preferredY
+        : Math.min(
+            Math.max(petTop, screenArea.y + 6),
+            screenArea.y + screenArea.height - MENU_SIZE.height - 6
+          )
+    );
+
+    try {
+      await Neutralino.window.create(`/resources/pet-menu.html?wid=${encodeURIComponent(entry.name)}`, {
+        width: MENU_SIZE.width,
+        height: MENU_SIZE.height,
+        x,
+        y,
+        borderless: true,
+        alwaysOnTop: true,
+        maximizable: false,
+        minimizable: false,
+        exitProcessOnClose: false,
+        hidden: false,
+        processArgs: `--desktop-pets-data-dir-uri=${encodeURIComponent(DATA_DIR)}`,
+      });
+    } catch (error) {
+      if (activeMenu && activeMenu.seq === seq) {
+        activeMenu = null;
+        await publishIpc(true);
+      }
+      console.warn('[desktop-pets] could not open context menu:', error && error.message);
+    }
+  }
 
   async function showStats(entry) {
     if (!entry || statsWindows.has(entry.name)) return;

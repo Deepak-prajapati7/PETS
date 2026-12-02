@@ -9,7 +9,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>desktop-pets</title>
     <link rel="stylesheet" href="/src/renderer/styles.css" />
-    <link rel="stylesheet" href="pet-menu.css" />
   </head>
   <body>
     <div id="stage">
@@ -24,19 +23,6 @@
         <canvas id="sprite" aria-label="desktop pet"></canvas>
       </div>
     </div>
-
-    <nav id="menu" class="pet-menu" hidden aria-label="Pet actions">
-      <button type="button" data-act="feed">Feed</button>
-      <button type="button" data-act="sleep">Sleep</button>
-      <button type="button" data-act="run">Running</button>
-      <button type="button" data-act="play">Playing</button>
-      <button type="button" data-act="jump">Jumping</button>
-      <hr />
-      <button type="button" data-act="stats">Stats</button>
-      <hr />
-      <button type="button" data-act="remove">Remove pet</button>
-      <button type="button" data-act="quit">Quit</button>
-    </nav>
 
     <script src="js/neutralino.js"></script>
     <script src="/src/ipc-validation.js"></script>
