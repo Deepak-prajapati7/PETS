@@ -11,43 +11,43 @@
   "animations": {
     "idle": {
       "file": "idle.png",
-      "frames": 6,
-      "fps": 3
+      "frames": 8,
+      "fps": 6
     },
     "walk-left": {
       "file": "walk-left.png",
-      "frames": 6,
-      "fps": 8
+      "frames": 8,
+      "fps": 10
     },
     "walk-right": {
       "file": "walk-right.png",
-      "frames": 6,
-      "fps": 8
+      "frames": 8,
+      "fps": 10
     },
     "sleep": {
       "file": "sleep.png",
-      "frames": 2,
-      "fps": 1.5
+      "frames": 6,
+      "fps": 4
     },
     "eat": {
       "file": "eat.png",
-      "frames": 4,
-      "fps": 6
+      "frames": 6,
+      "fps": 8
     },
     "play": {
       "file": "play.png",
-      "frames": 4,
-      "fps": 7
+      "frames": 8,
+      "fps": 10
     },
     "hungry": {
       "file": "hungry.png",
-      "frames": 2,
-      "fps": 2
+      "frames": 6,
+      "fps": 4
     },
     "happy": {
       "file": "happy.png",
-      "frames": 4,
-      "fps": 7
+      "frames": 8,
+      "fps": 10
     }
   }
 }

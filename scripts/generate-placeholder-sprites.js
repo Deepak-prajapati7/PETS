@@ -244,97 +244,102 @@ function scaleTriangle(triangle, factor) {
 // ---------------------------------------------------------------------------
 
 const CAT = {
-  fur: '#f0a35e',
-  furDark: '#cf7f3d',
-  furLight: '#ffd6a1',
-  belly: '#fff1da',
-  outline: '#3a2a24',
-  eye: '#2b1e19',
+  fur: '#f6aa64',
+  furDark: '#d6823e',
+  furLight: '#ffe0b3',
+  belly: '#fff5e4',
+  outline: '#3b2822',
+  eye: '#261814',
   shine: '#ffffff',
-  nose: '#e8738a',
-  earInner: '#f2b6c0',
-  stripe: '#c96f33',
-  whisker: '#7a5b48',
-  tongue: '#e8738a',
+  cheek: '#ff96a8',
+  nose: '#f06e88',
+  earInner: '#ffb7c5',
+  stripe: '#c96b2e',
+  whisker: '#8a644e',
+  tongue: '#f06e88',
+  collar: '#e85266',
+  bell: '#ffd55a',
   ears: 'pointy',
   tail: 'curl',
-  muzzle: '#fff1da',
-  brow: '#c96f33',
+  muzzle: '#fff5e4',
+  brow: '#c96b2e',
 };
 
 // A golden retriever: warm golden coat, feathery chest and tail, long droopy
 // ears and a lighter muzzle. The pack id stays "dog" so existing commands and
 // saved stats keep working.
 const DOG = {
-  fur: '#dfa845',
-  furDark: '#b27a2b',
-  furLight: '#f8e2b0',
-  belly: '#fdefd2',
-  outline: '#3a2a24',
-  eye: '#2b1e19',
+  fur: '#ebb34d',
+  furDark: '#bf8329',
+  furLight: '#fbe6b6',
+  belly: '#fff4d8',
+  outline: '#3b2822',
+  eye: '#261814',
   shine: '#ffffff',
-  nose: '#241a16',
-  earInner: '#9c6524',
+  cheek: '#ff9c9e',
+  nose: '#241814',
+  earInner: '#a86b24',
   stripe: null,
   whisker: null,
-  tongue: '#e8738a',
+  tongue: '#f26f8a',
+  collar: '#3f9c88',
   ears: 'floppy',
   earLong: true,
   tail: 'plume',
-  muzzle: '#f9e8c2',
-  brow: '#b27a2b',
-  chest: '#fdf3da',
-  // Retriever-specific touches: a long cream muzzle, cream paws, a shaded
-  // back and a thicker feathered tail.
+  muzzle: '#fdf0cf',
+  brow: '#b87c28',
+  chest: '#fff5dd',
   muzzleLong: true,
   paws: true,
   shade: true,
-  ridge: '#ecc46f',
+  ridge: '#f6cf78',
 };
 
 const ELEPHANT = {
-  fur: '#9aa7b4',
-  furDark: '#7c8a98',
-  furLight: '#c6cfd9',
-  belly: '#e3e9ef',
-  outline: '#2f3540',
-  eye: '#1f242c',
+  fur: '#a3b3c4',
+  furDark: '#8091a3',
+  furLight: '#d1dce6',
+  belly: '#e9eff5',
+  outline: '#2d3440',
+  eye: '#1f252e',
   shine: '#ffffff',
-  nose: '#8b99a6',
-  earInner: '#c2aab2',
+  cheek: '#f69eb4',
+  nose: '#8e9fb0',
+  earInner: '#f0b8c8',
   stripe: null,
   whisker: null,
-  tongue: '#d98b9a',
+  tongue: '#e8889e',
   ears: 'big',
   tail: 'tuft',
-  tailTuft: '#7c8a98',
-  muzzle: '#c6cfd9',
-  brow: '#7c8a98',
+  tailTuft: '#7c8d9e',
+  muzzle: '#d1dce6',
+  brow: '#7c8d9e',
   trunk: true,
   tusk: true,
-  tusks: '#f6efdc',
+  tusks: '#fff9ea',
 };
 
 const LION = {
-  fur: '#e8b25c',
-  furDark: '#c98f3f',
-  furLight: '#ffdda0',
-  belly: '#fdf0d4',
-  outline: '#3a2a24',
-  eye: '#2b1e19',
+  fur: '#f2bc61',
+  furDark: '#d0933b',
+  furLight: '#ffe3ab',
+  belly: '#fff4d9',
+  outline: '#3b2822',
+  eye: '#261814',
   shine: '#ffffff',
-  nose: '#8a5a3d',
-  earInner: '#f0b7a0',
+  cheek: '#ff989a',
+  nose: '#8c5236',
+  earInner: '#f7bda8',
   stripe: null,
-  whisker: '#7a5b48',
-  tongue: '#e8738a',
+  whisker: '#8a644e',
+  tongue: '#f06e88',
   ears: 'pointy',
   tail: 'tuft',
-  tailTuft: '#8a5a2a',
-  mane: '#a3601f',
-  maneLight: '#d18b34',
-  muzzle: '#fdf0d4',
-  brow: '#c98f3f',
+  tailTuft: '#96541f',
+  mane: '#a85d1c',
+  maneLight: '#d98c2e',
+  muzzle: '#fff4d9',
+  brow: '#c98836',
 };
 
 const STYLES = { cat: CAT, dog: DOG, elephant: ELEPHANT, lion: LION };
@@ -695,13 +700,17 @@ function drawStanding(style, options = {}) {
 
   drawTail(frame, style, cx, cy, sway, Boolean(options.tailLow));
 
-  const swing = phase == null ? 0 : Math.sin((phase / 6) * Math.PI * 2);
+  const phaseCount = options.phaseCount || 8;
+  const swing = phase == null ? 0 : Math.sin((phase / phaseCount) * Math.PI * 2);
   const step = Math.round(swing * 2.4);
   const lifts =
     phase == null
       ? [0, 0, 0, 0]
       : [0, 1, 2, 3].map((index) =>
-          Math.max(0, Math.round(Math.sin((phase / 6) * Math.PI * 2 + (index * Math.PI) / 2) * 2.6))
+          Math.max(
+            0,
+            Math.round(Math.sin((phase / phaseCount) * Math.PI * 2 + (index * Math.PI) / 2) * 2.6)
+          )
         );
   const legTop = 38 + bob + jump;
   const heights = lifts.map((lift) => 7 - lift);
@@ -756,6 +765,11 @@ function drawStanding(style, options = {}) {
     drawLeg(frame, style, cx + 3 + step, legTop, heights[3], false);
   } else {
     drawRaisedPaw(frame, style, cx + 4, 32 + jump, false);
+  }
+
+  if (style.collar) {
+    frame.rect(cx + 8, cy - 3, 6, 2, style.collar);
+    if (style.bell) frame.rect(cx + 12, cy - 1, 2, 2, style.bell);
   }
 
   drawHead(frame, style, hx, hy, mood, {
@@ -824,6 +838,11 @@ function drawSitting(style, options = {}) {
   // A small gap between the two front legs keeps them readable at 3x scale.
   drawLeg(frame, style, 25, 32 + bob, 12, true);
   drawLeg(frame, style, 32, 31 + bob, 13, false);
+
+  if (style.collar) {
+    frame.rect(26, 26 + bob, 7, 2, style.collar);
+    if (style.bell) frame.rect(31, 28 + bob, 2, 2, style.bell);
+  }
 
   drawHead(frame, style, hx, hy, mood, {
     droop: options.droop || 0,
@@ -894,71 +913,78 @@ function drawSleeping(style, breathing) {
 // ---------------------------------------------------------------------------
 
 function animationFrames(style) {
-  const idle = Array.from({ length: 6 }, (_, index) =>
-    drawSitting(style, {
-      bob: index === 2 ? 1 : 0,
-      sway: [0, 1, 0, -1, 0, 0][index],
-      mood: index === 4 ? 'closed' : 'open',
-    })
-  );
+  const idle = Array.from({ length: 8 }, (_, index) => {
+    const wave = Math.sin((index / 8) * Math.PI * 2);
+    return drawSitting(style, {
+      bob: wave > 0.65 ? 1 : 0,
+      sway: Math.round(wave * 1.2),
+      mood: index === 6 ? 'closed' : 'open',
+    });
+  });
 
-  const walkRight = Array.from({ length: 6 }, (_, index) =>
-    drawStanding(style, {
+  const walkRight = Array.from({ length: 8 }, (_, index) => {
+    const wave = Math.sin((index / 8) * Math.PI * 2);
+    return drawStanding(style, {
       phase: index,
-      bob: index % 2,
-      sway: index % 2 ? 1 : -1,
+      phaseCount: 8,
+      bob: Math.abs(Math.round(wave)),
+      sway: Math.round(wave * 1.4),
       mood: 'open',
-    })
-  );
+    });
+  });
 
   const walkLeft = walkRight.map((frame) => frame.mirrored());
 
-  const sleep = [drawSleeping(style, true), drawSleeping(style, false)];
+  const sleep = Array.from({ length: 6 }, (_, index) => drawSleeping(style, index < 3));
 
-  // A real chewing loop: the head drops all the way to the snack, bites with
-  // closed eyes, lifts slightly, then bites again. The deeper dip puts the
-  // mouth on the food icon instead of hovering above it.
-  const eat = Array.from({ length: 4 }, (_, index) =>
+  // Smooth chewing cycle: head dips smoothly toward the snack and chews.
+  const eat = Array.from({ length: 6 }, (_, index) =>
     drawStanding(style, {
-      bob: index % 2,
-      headDy: [8, 14, 9, 13][index],
-      mood: index % 2 ? 'closed' : 'open',
+      bob: index === 2 || index === 3 ? 1 : 0,
+      headDy: [7, 10, 13, 14, 12, 9][index],
+      mood: index === 2 || index === 3 ? 'closed' : 'open',
       mouth: 'eat',
-      chew: index % 2 === 1,
+      chew: index === 2 || index === 4,
       tailLow: true,
-      sway: index % 2 ? 1 : -1,
+      sway: Math.round(Math.sin((index / 6) * Math.PI * 2)),
     })
   );
 
-  const play = Array.from({ length: 4 }, (_, index) =>
-    drawStanding(style, {
-      jump: [0, -2, -3, -1][index],
-      sway: index % 2 ? 2 : 0,
+  // Smooth 8-frame playful pounce with full legs on every frame.
+  const play = Array.from({ length: 8 }, (_, index) => {
+    const arc = Math.sin((index / 8) * Math.PI);
+    return drawStanding(style, {
+      jump: -Math.round(arc * 3),
+      sway: Math.round(Math.sin((index / 8) * Math.PI * 2) * 1.8),
       mood: 'happy',
-      mouth: style.ears === 'floppy' && index % 2 ? 'tongue' : 'smile',
+      mouth: style.ears === 'floppy' && index % 4 < 2 ? 'tongue' : 'smile',
       frontUp: true,
-      phase: index % 2 ? 2 : null,
-    })
-  );
+      phase: index,
+      phaseCount: 8,
+    });
+  });
 
-  const hungry = Array.from({ length: 2 }, (_, index) =>
-    drawSitting(style, {
-      bob: index,
-      headDy: 2 + index,
+  const hungry = Array.from({ length: 6 }, (_, index) => {
+    const wave = Math.sin((index / 6) * Math.PI * 2);
+    return drawSitting(style, {
+      bob: wave > 0.5 ? 1 : 0,
+      headDy: 2 + (wave > 0.5 ? 1 : 0),
+      sway: Math.round(wave),
       mood: 'sad',
       mouth: 'sad',
       droop: 1,
-    })
-  );
+    });
+  });
 
-  const happy = Array.from({ length: 4 }, (_, index) =>
-    drawStanding(style, {
-      jump: [0, -2, -3, -1][index],
-      sway: [2, 1, 2, 0][index],
+  const happy = Array.from({ length: 8 }, (_, index) => {
+    const arc = Math.sin((index / 8) * Math.PI);
+    return drawStanding(style, {
+      jump: -Math.round(arc * 3),
+      sway: Math.round(Math.sin((index / 8) * Math.PI * 2) * 1.8),
       mood: 'happy',
-      mouth: style.ears === 'floppy' && index % 2 ? 'tongue' : 'smile',
-    })
-  );
+      mouth: style.ears === 'floppy' && index % 4 < 2 ? 'tongue' : 'smile',
+    });
+  });
 
   return {
     idle,
