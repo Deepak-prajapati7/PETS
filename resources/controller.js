@@ -555,10 +555,13 @@
 
   async function createPetWindow(entry) {
     const { width, height } = entry.windowSize;
+    // Neutralino's macOS window.create initializes with a 28px titled frame
+    // before setBorderless(true) strips it, shrinking the content height by 28px.
+    const darwinTitlebarOffset = NL_OS === 'Darwin' ? 28 : 0;
     try {
       await Neutralino.window.create(`/resources/pet.html?wid=${encodeURIComponent(entry.name)}`, {
         width,
-        height,
+        height: height + darwinTitlebarOffset,
         x: Math.round(entry.engine.x),
         y: Math.round(entry.engine.y),
         borderless: true,

@@ -547,6 +547,7 @@ test('controller encodes spaced DATA_DIR in processArgs and bridges decode it', 
 
   assert.equal(createdWindows.length, 1);
   assert.equal(createdWindows[0].opts.processArgs, encodedArg);
+  assert.equal(createdWindows[0].opts.height, 244 + 28);
   assert.equal(files.has(`${spacePath}/init.json`), true);
 });
 
