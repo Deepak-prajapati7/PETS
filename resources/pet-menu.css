@@ -1,20 +1,20 @@
 .pet-menu {
   position: absolute;
   left: 50%;
-  bottom: 14px;
+  bottom: calc(var(--bottom-pad) + var(--sprite-h) + 4px);
   transform: translateX(-50%);
-  width: 224px;
+  width: 248px;
   z-index: 20;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 3px;
-  padding: 6px;
+  padding: 4px;
   margin: 0;
-  border-radius: 12px;
+  border-radius: 10px;
   background: rgba(22, 20, 28, 0.96);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.36);
-  font: 12px/1.2 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.34);
+  font: 11.5px/1.15 system-ui, -apple-system, 'Segoe UI', sans-serif;
   color: #f4eef6;
   pointer-events: auto;
 }
@@ -26,25 +26,30 @@
 .pet-menu button {
   appearance: none;
   border: 0;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(255, 255, 255, 0.05);
   color: inherit;
   font: inherit;
   text-align: center;
-  padding: 6px 8px;
-  border-radius: 7px;
+  padding: 4px 5px;
+  border-radius: 6px;
   cursor: default;
+  white-space: nowrap;
+}
+
+.pet-menu button[data-act='remove'] {
+  grid-column: span 2;
 }
 
 .pet-menu button:hover,
 .pet-menu button:focus-visible {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.16);
   outline: none;
 }
 
 .pet-menu hr {
   grid-column: 1 / -1;
   height: 1px;
-  margin: 3px 2px;
+  margin: 2px 2px;
   border: 0;
   background: rgba(255, 255, 255, 0.14);
 }

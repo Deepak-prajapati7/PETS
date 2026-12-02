@@ -577,8 +577,6 @@ function drawHead(frame, style, hx, hy, mood = 'open', options = {}) {
 
   frame.ellipse(hx, hy, 9.8, style.muzzleLong ? 9 : 9.5, style.outline);
   frame.ellipse(hx, hy, 8.8, style.muzzleLong ? 8 : 8.5, style.fur);
-  // Soft top-head highlight for a plush chibi look.
-  frame.ellipse(hx - 1, hy - 5.5, 4.5, 1.8, style.furLight);
 
   if (style.muzzleLong) {
     frame.ellipse(hx + 3.5, hy + 4, 5.4, 3.2, style.outline);

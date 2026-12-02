@@ -40,7 +40,7 @@ test('the cat pack exposes metadata and a window size', () => {
   assert.equal(cat.id, 'cat');
   assert.equal(cat.name, 'Cat');
   assert.match(cat.description, /tabby/);
-  assert.equal(cat.animations.idle.frames, 6);
+  assert.equal(cat.animations.idle.frames, 8);
 
   assert.deepEqual(getWindowSize(cat), {
     width: 284,

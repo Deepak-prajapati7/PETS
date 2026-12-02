@@ -163,7 +163,7 @@ function renderFrame(timestamp) {
 
   if (latestSnapshot.state !== currentState) {
     currentState = latestSnapshot.state;
-    animationStartedAt = performance.now() - latestSnapshot.stateAgeMs;
+    animationStartedAt = performance.now() - Math.min(latestSnapshot.stateAgeMs || 0, 80);
     lastFrame = -1;
   }
 

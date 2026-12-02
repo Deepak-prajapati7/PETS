@@ -58,7 +58,7 @@
   const INIT_FILE = `${DATA_DIR}/init.json`;
   const LOCK_FILE = `${DATA_DIR}/controller.lock`;
   const INBOX_FILE = WID ? `${DATA_DIR}/inbox-${WID}.jsonl` : '';
-  const POLL_MS = 40;
+  const POLL_MS = 25;
   const SCREEN = { width: 0, height: 0 };
 
   const state = {
@@ -78,9 +78,28 @@
   const snapshotListeners = [];
   let lastWinX = null;
   let lastWinY = null;
+  let winMoving = false;
+  let pendingWinPos = null;
   let lastSnapshotFile = null;
   let takingSnapshot = false;
   let pollInFlight = false;
+
+  async function flushWinMove() {
+    if (winMoving) return;
+    winMoving = true;
+    try {
+      while (pendingWinPos && !state.dragging && !state.closing) {
+        const next = pendingWinPos;
+        pendingWinPos = null;
+        if (next.x === lastWinX && next.y === lastWinY) continue;
+        await Neutralino.window.move(next.x, next.y);
+        lastWinX = next.x;
+        lastWinY = next.y;
+      }
+    } finally {
+      winMoving = false;
+    }
+  }
 
   // -------------------------------------------------------------------------
   // Low-level helpers
@@ -335,9 +354,8 @@
       const targetX = Math.round(entry.x);
       const targetY = Math.round(entry.y);
       if (targetX !== lastWinX || targetY !== lastWinY) {
-        await Neutralino.window.move(targetX, targetY);
-        lastWinX = targetX;
-        lastWinY = targetY;
+        pendingWinPos = { x: targetX, y: targetY };
+        flushWinMove().catch(() => {});
       }
     }
 

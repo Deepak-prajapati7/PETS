@@ -721,8 +721,13 @@ test('right-click context menu opens in-window without setSize or a second windo
     'controller.js must not open a separate pet-menu window'
   );
   assert.equal(
-    petMenuCss.includes('grid-template-columns: 1fr 1fr'),
+    petMenuCss.includes('grid-template-columns: repeat(3, 1fr)'),
     true,
-    'in-window pet menu uses compact 2-column layout inside the pet window'
+    'in-window pet menu uses compact 3-column layout above the pet'
+  );
+  assert.equal(
+    petMenuCss.includes('bottom: calc(var(--bottom-pad) + var(--sprite-h)'),
+    true,
+    'in-window pet menu sits above the pet without covering it'
   );
 });
