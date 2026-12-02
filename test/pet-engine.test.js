@@ -652,3 +652,37 @@ test('engine rejects NaN, Infinity and malformed coordinates/bounds', () => {
   assert.throws(() => new PetEngine({ pet: PET, windowSize: { width: 0, height: 100 } }), TypeError);
   assert.throws(() => new PetEngine({ pet: PET, windowSize: WINDOW, bounds: { x: 0, y: 0, width: -1, height: 100 } }), TypeError);
 });
+
+test('walking roams vertically across the desktop and bounces off top and bottom edges', () => {
+  const { engine, now, tick } = setup();
+  const startY = engine.y;
+  engine.startWalk(now(), 1, -40);
+  engine.stateUntil = now() + 10_000;
+  engine.nextDecisionAt = engine.stateUntil;
+
+  tick(1000);
+  assert.ok(engine.y < startY, 'expected pet to roam upward onto the desktop');
+
+  // Jumping while roaming mid-desktop should still work and land at that elevation.
+  const midY = engine.y;
+  assert.equal(engine.jump(now()), true);
+  assert.equal(engine.jumping, true);
+  tick(150);
+  assert.ok(engine.y < midY);
+  tick(2000);
+  assert.equal(engine.jumping, false);
+  assert.equal(engine.y, midY);
+
+  // Hitting top edge bounces downward; hitting bottom edge bounces upward.
+  engine.startWalk(now(), 1, -40);
+  engine.stateUntil = now() + 10_000;
+  engine.y = 2;
+  tick(200);
+  assert.equal(engine.y, 0);
+  assert.ok(engine.walkVy > 0);
+
+  engine.y = engine.groundY - 2;
+  tick(200);
+  assert.equal(engine.y, engine.groundY);
+  assert.ok(engine.walkVy < 0);
+});
