@@ -70,6 +70,7 @@
     visible: true,
     closing: false,
     dragging: false,
+    menuOpen: false,
     sleeping: false,
     lastSnapshotKey: '',
   };
@@ -121,14 +122,71 @@
   }
 
   // -------------------------------------------------------------------------
-  // Window lifecycle listeners
+  // In-window pet action menu (compact overlay: never resizes or opens another
+  // window, and never moves the pet upward)
   // -------------------------------------------------------------------------
+
+  const menu = document.getElementById('menu');
+  const sleepButton = menu && menu.querySelector('[data-act="sleep"]');
+
+  function openMenu() {
+    if (!menu || state.menuOpen) return;
+    state.menuOpen = true;
+    if (sleepButton) sleepButton.textContent = state.sleeping ? 'Wake' : 'Sleep';
+    menu.hidden = false;
+  }
+
+  function closeMenu() {
+    if (!menu || !state.menuOpen) return;
+    state.menuOpen = false;
+    menu.hidden = true;
+  }
+
+  async function runMenuItem(action) {
+    closeMenu();
+    if (action === 'sleep') {
+      await send({ type: 'toggle-sleep' });
+      return;
+    }
+    if (action === 'stats') {
+      await send({ type: 'stats' });
+      return;
+    }
+    if (action === 'remove') {
+      await send({ type: 'remove' });
+      return;
+    }
+    if (action === 'quit') {
+      await send({ type: 'quit' });
+      return;
+    }
+    if (V && V.safeAction({ type: action })) {
+      await send({ type: action });
+    }
+  }
 
   Neutralino.events.on('windowClose', () => {
     debugLog('windowClose event');
     shutdown();
   });
   window.addEventListener('beforeunload', () => debugLog('beforeunload'));
+
+  if (menu) {
+    menu.addEventListener('pointerdown', (event) => {
+      event.stopPropagation();
+    });
+    menu.addEventListener('click', (event) => {
+      const button = event.target.closest('button[data-act]');
+      if (button) runMenuItem(button.dataset.act);
+    });
+    window.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') closeMenu();
+    });
+    window.addEventListener('blur', () => closeMenu());
+    window.addEventListener('pointerdown', (event) => {
+      if (state.menuOpen && !event.target.closest('#menu')) closeMenu();
+    });
+  }
 
   // -------------------------------------------------------------------------
   // Dragging: the window follows the real cursor because it moves itself.
@@ -156,7 +214,7 @@
   }
 
   window.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || state.menuOpen) return;
     drag = {
       startX: event.screenX,
       startY: event.screenY,
@@ -438,7 +496,7 @@
       if (!safe || typeof safe.type !== 'string') return { ok: false, error: 'invalid action' };
       if (safe.type === 'context-menu') {
         await debugLog('context-menu requested');
-        await send({ type: 'context-menu' });
+        openMenu();
         return { ok: true };
       }
       if (safe.type === 'pet') {

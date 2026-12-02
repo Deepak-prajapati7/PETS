@@ -36,7 +36,6 @@
     'ball-move',
     'stats',
     'stats-closed',
-    'menu-closed',
     'remove',
     'quit',
     'snapshot-done',

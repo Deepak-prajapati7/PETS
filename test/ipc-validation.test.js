@@ -699,172 +699,29 @@ test('renderer resolves relative Neutralino assetsUrl against window.location.hr
   assert.deepEqual(loadedSrcs, [`${localOrigin}/pets/cat/idle.png`]);
 });
 
-test('right-click context menu uses a borderless popup without calling setSize on pets', async () => {
+test('right-click context menu opens in-window without setSize or a second window', () => {
   const bridgePetSrc = fs.readFileSync(path.join(ROOT, 'resources', 'js', 'bridge-pet.js'), 'utf8');
+  const controllerSrc = fs.readFileSync(path.join(ROOT, 'resources', 'controller.js'), 'utf8');
+  const petMenuCss = fs.readFileSync(path.join(ROOT, 'resources', 'pet-menu.css'), 'utf8');
+
   assert.equal(
     bridgePetSrc.includes('setSize'),
     false,
     'bridge-pet.js must not call setSize (macOS setSize strips borderless mode and recenters)'
   );
-
-  const controllerSrc = fs.readFileSync(path.join(ROOT, 'resources', 'controller.js'), 'utf8');
-  const dataDir = '/virtual-menu-data';
-  const files = new Map();
-  const createdWindows = [];
-  const catDir = path.join(ROOT, 'pets', 'cat');
-  const catJson = fs.readFileSync(path.join(catDir, 'pet.json'), 'utf8');
-  const catPngs = new Map();
-  for (const name of fs.readdirSync(catDir)) {
-    if (name.endsWith('.png')) {
-      catPngs.set(name, fs.readFileSync(path.join(catDir, name)));
-    }
-  }
-  const intervals = [];
-  const timeouts = [];
-  const sandbox = {
-    console: { log() {}, warn() {}, error() {} },
-    Date,
-    Math,
-    Number,
-    String,
-    Boolean,
-    Array,
-    Object,
-    Map,
-    Set,
-    JSON,
-    Promise,
-    Error,
-    TypeError,
-    Uint8Array,
-    DataView,
-    RegExp,
-    encodeURIComponent,
-    decodeURIComponent,
-    setInterval(fn, ms) {
-      const id = intervals.length + 1;
-      intervals.push({ id, fn, ms });
-      return id;
-    },
-    clearInterval() {},
-    setTimeout(fn, ms) {
-      const h = global.setTimeout(fn, ms);
-      timeouts.push(h);
-      return h;
-    },
-    clearTimeout(h) {
-      global.clearTimeout(h);
-    },
-    NL_PATH: '/virtual-app',
-    NL_DATAPATH: dataDir,
-    NL_OS: 'Darwin',
-    window: { NL_ARGS: [], screen: { availWidth: 1280, availHeight: 800 } },
-    PetsModules: {
-      async loadModule(id) {
-        return require(path.join(ROOT, id.replace(/^\//, '')));
-      },
-    },
-    Neutralino: {
-      async init() {},
-      os: {
-        async getEnv(key) {
-          return key === 'DESKTOP_PETS_LAUNCH' ? 'cat' : '';
-        },
-        async setTray() {},
-        async showMessageBox() {
-          return 'NO';
-        },
-      },
-      events: { on() {} },
-      window: {
-        async create(url, opts) {
-          createdWindows.push({ url, opts });
-        },
-        async setSize() {},
-        async move() {},
-        async setAlwaysOnTop() {},
-      },
-      app: {
-        exit() {},
-        async getProcessId() {
-          return 6161;
-        },
-      },
-      filesystem: {
-        async createDirectory() {},
-        async remove(target) {
-          files.delete(target);
-        },
-        async readDirectory(dir) {
-          return dir === '/virtual-app/pets' ? [{ entry: 'cat', type: 'DIRECTORY' }] : [];
-        },
-        async getStats(target) {
-          if (target === '/virtual-app/pets') return { isDirectory: true, isFile: false, size: 0 };
-          if (target === '/virtual-app/pets/cat/pet.json') {
-            return { isFile: true, size: Buffer.byteLength(catJson) };
-          }
-          const m = /^\/virtual-app\/pets\/cat\/([^/]+\.png)$/.exec(target);
-          if (m && catPngs.has(m[1])) return { isFile: true, size: catPngs.get(m[1]).length };
-          throw new Error('ENOENT');
-        },
-        async readBinaryFile(target, opts) {
-          const m = /^\/virtual-app\/pets\/cat\/([^/]+\.png)$/.exec(target);
-          if (m && catPngs.has(m[1])) {
-            const buf = catPngs.get(m[1]);
-            const slice = buf.subarray(opts.pos || 0, (opts.pos || 0) + (opts.size || buf.length));
-            return slice.buffer.slice(slice.byteOffset, slice.byteOffset + slice.byteLength);
-          }
-          throw new Error('ENOENT');
-        },
-        async readFile(target) {
-          if (target === '/virtual-app/pets/cat/pet.json') return catJson;
-          if (!files.has(target)) throw new Error('ENOENT');
-          return files.get(target);
-        },
-        async writeFile(target, content) {
-          files.set(target, content);
-        },
-        async appendFile(target, content) {
-          files.set(target, (files.get(target) || '') + content);
-        },
-        async move(src, dst) {
-          files.set(dst, files.get(src));
-          files.delete(src);
-        },
-      },
-    },
-  };
-
-  vm.runInNewContext(controllerSrc, sandbox, { filename: 'resources/controller.js' });
-  for (let i = 0; i < 40 && createdWindows.length === 0; i += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-
-  const inboxInterval = intervals.find((item) => item.ms === 60);
-  const simInterval = intervals.find((item) => item.ms === 40);
-  assert.ok(inboxInterval && simInterval);
-
-  const initialIpc = JSON.parse(files.get(`${dataDir}/ipc.json`));
-  const startY = initialIpc.pets.cat.y;
-
-  files.set(`${dataDir}/inbox-cat.jsonl`, `${JSON.stringify({ type: 'context-menu' })}\n`);
-  await inboxInterval.fn();
-  await simInterval.fn();
-
-  assert.equal(createdWindows.length, 2);
-  const menuWin = createdWindows[1];
-  assert.equal(menuWin.url, '/resources/pet-menu.html?wid=cat');
-  assert.equal(menuWin.opts.borderless, true);
-  assert.equal(menuWin.opts.alwaysOnTop, true);
-
-  const afterOpenIpc = JSON.parse(files.get(`${dataDir}/ipc.json`));
-  assert.equal(afterOpenIpc.pets.cat.y, startY, 'opening context menu must not move the pet');
-  assert.deepEqual(afterOpenIpc.menu, { name: 'cat', seq: 1, sleeping: false });
-
-  files.set(`${dataDir}/inbox-cat.jsonl`, `${JSON.stringify({ type: 'menu-closed', seq: 1 })}\n`);
-  await inboxInterval.fn();
-  const afterCloseIpc = JSON.parse(files.get(`${dataDir}/ipc.json`));
-  assert.equal(afterCloseIpc.menu, null);
-
-  for (const h of timeouts) global.clearTimeout(h);
+  assert.equal(
+    bridgePetSrc.includes('window.create'),
+    false,
+    'bridge-pet.js must not open another window on right-click'
+  );
+  assert.equal(
+    controllerSrc.includes('pet-menu.html'),
+    false,
+    'controller.js must not open a separate pet-menu window'
+  );
+  assert.equal(
+    petMenuCss.includes('grid-template-columns: 1fr 1fr'),
+    true,
+    'in-window pet menu uses compact 2-column layout inside the pet window'
+  );
 });

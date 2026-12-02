@@ -124,11 +124,7 @@ function listRuntimeProcesses(name) {
 }
 
 function isChildWindowArgs(args) {
-  return (
-    args.includes('--url=/resources/pet.html') ||
-    args.includes('--url=/resources/stats.html') ||
-    args.includes('--url=/resources/pet-menu.html')
-  );
+  return args.includes('--url=/resources/pet.html') || args.includes('--url=/resources/stats.html');
 }
 
 // Neutralino has no single-instance guard of its own: check for a live
