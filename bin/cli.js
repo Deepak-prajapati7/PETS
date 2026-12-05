@@ -194,6 +194,52 @@ async function waitForPets(names, timeoutMs = 15000, startedAfter = 0) {
   return false;
 }
 
+function resolveMacLauncher(binary, name) {
+  if (process.platform !== 'darwin') return binary;
+  try {
+    const appDir = path.join(store.getDataDir(), 'runtime', 'DesktopPets.app', 'Contents');
+    const macosDir = path.join(appDir, 'MacOS');
+    const execPath = path.join(macosDir, name);
+    const plistPath = path.join(appDir, 'Info.plist');
+    fs.mkdirSync(macosDir, { recursive: true });
+    const plist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key>
+  <string>${name}</string>
+  <key>CFBundleIdentifier</key>
+  <string>io.github.desktoppets.app</string>
+  <key>CFBundleName</key>
+  <string>Desktop Pets</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>LSUIElement</key>
+  <true/>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+</dict>
+</plist>
+`;
+    if (!fs.existsSync(plistPath) || fs.readFileSync(plistPath, 'utf8') !== plist) {
+      fs.writeFileSync(plistPath, plist, 'utf8');
+    }
+    try {
+      const target = fs.readlinkSync(execPath);
+      if (target !== binary) {
+        fs.unlinkSync(execPath);
+        fs.symlinkSync(binary, execPath);
+      }
+    } catch {
+      fs.rmSync(execPath, { force: true });
+      fs.symlinkSync(binary, execPath);
+    }
+    return execPath;
+  } catch {
+    return binary;
+  }
+}
+
 async function launch(names, petsById) {
   const labels = names.map((name) => petsById.get(name).name).join(', ');
 
@@ -248,9 +294,10 @@ async function launch(names, petsById) {
   }
 
   const launchStartedAt = Date.now();
+  const executable = resolveMacLauncher(runtime.binary, runtime.name);
   let child;
   try {
-    child = spawn(runtime.binary, args, {
+    child = spawn(executable, args, {
       cwd: appRoot,
       detached: true,
       stdio: 'ignore',

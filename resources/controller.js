@@ -107,6 +107,7 @@
   const smokeErrors = [];
   let trayReady = false;
   let hidden = false;
+  let alwaysOnTop = false;
   let quitting = false;
   let beat = 0;
   let lastActivityAt = Date.now();
@@ -464,7 +465,7 @@
       }
       pets[name] = { closing: true, visible: false, seq: -1, name };
     }
-    const document = { pets, beat, quitting };
+    const document = { pets, beat, quitting, alwaysOnTop };
     const text = JSON.stringify(document);
     if (!force && text === lastIpcJson) return;
     lastIpcJson = text;
@@ -565,7 +566,7 @@
         x: Math.round(entry.engine.x),
         y: Math.round(entry.engine.y),
         borderless: true,
-        alwaysOnTop: true,
+        alwaysOnTop,
         maximizable: false,
         minimizable: false,
         exitProcessOnClose: false,
@@ -836,6 +837,7 @@
     const running = new Set(entries.keys());
     const items = [
       { id: 'toggle', text: hidden ? 'Show pets' : 'Hide pets' },
+      { id: 'always-on-top', text: alwaysOnTop ? '✓ Always on top' : 'Always on top' },
       { text: '-' },
     ];
 
@@ -888,6 +890,12 @@
     }
     if (id === 'toggle') {
       await togglePets();
+      return;
+    }
+    if (id === 'always-on-top') {
+      alwaysOnTop = !alwaysOnTop;
+      await publishIpc(true);
+      await rebuildTray();
       return;
     }
     if (id.startsWith('add:')) {

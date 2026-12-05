@@ -78,6 +78,7 @@
   const snapshotListeners = [];
   let lastWinX = null;
   let lastWinY = null;
+  let lastAlwaysOnTop = false;
   let winMoving = false;
   let pendingWinPos = null;
   let lastSnapshotFile = null;
@@ -437,6 +438,10 @@
       if (polled < 3) {
         await debugLog(`poll ok, pets=${Object.keys(data.pets).join(',')}`);
         polled += 1;
+      }
+      if (typeof data.alwaysOnTop === 'boolean' && data.alwaysOnTop !== lastAlwaysOnTop) {
+        lastAlwaysOnTop = data.alwaysOnTop;
+        Neutralino.window.setAlwaysOnTop(data.alwaysOnTop).catch(() => {});
       }
       const entry = Object.hasOwn(data.pets, WID) ? data.pets[WID] : null;
       await applyEntry(entry);
