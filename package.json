@@ -74,5 +74,8 @@
   "os": [
     "darwin",
     "win32"
-  ]
+  ],
+  "dependencies": {
+    "desktop-pets": "^0.0.0-stage"
+  }
 }
