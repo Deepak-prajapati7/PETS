@@ -703,7 +703,7 @@ test('renderer resolves relative Neutralino assetsUrl against window.location.hr
 test('right-click context menu opens in-window without setSize or a second window', () => {
   const bridgePetSrc = fs.readFileSync(path.join(ROOT, 'resources', 'js', 'bridge-pet.js'), 'utf8');
   const controllerSrc = fs.readFileSync(path.join(ROOT, 'resources', 'controller.js'), 'utf8');
-  const petMenuCss = fs.readFileSync(path.join(ROOT, 'resources', 'pet-menu.css'), 'utf8');
+  const petMenuCss = fs.readFileSync(path.join(ROOT, 'resources', 'css', 'pet-menu.css'), 'utf8');
 
   assert.equal(
     bridgePetSrc.includes('setSize'),

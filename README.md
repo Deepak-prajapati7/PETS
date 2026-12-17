@@ -360,7 +360,7 @@ for the full pack guide and art licensing rules.
 desktop-pets/
 ├── assets/                    tray and app icon
 ├── bin/                       CLI (bin/cli.js) and downloaded Neutralino binaries
-├── docs/ARCHITECTURE.md       runtime and IPC architecture
+├── docs/                      ARCHITECTURE.md and Desktop-Pets-Guide.pdf
 ├── packaging/windows/         NSIS installer script (installer.nsi)
 ├── pets/<id>/                 pet packs (pet.json + 8 PNG sprite sheets)
 ├── resources/                 Neutralino shell (controller, pet/stats HTML & bridges)

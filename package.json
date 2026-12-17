@@ -22,7 +22,7 @@
   },
   "license": "MIT",
   "author": "desktop-pets contributors",
-  "type": "module",
+  "type": "commonjs",
   "main": "src/main.js",
   "bin": {
     "desktop-pets": "bin/cli.js"
