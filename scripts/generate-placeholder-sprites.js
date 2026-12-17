@@ -643,12 +643,20 @@ function drawHead(frame, style, hx, hy, mood = 'open', options = {}) {
     if (style.tusk) {
       frame.triangle([hx - 3, hy + 7], [hx + 1, hy + 7], [hx - 2, hy + 12], style.tusks);
     }
-    const trunk = [
-      [hx + 1, hy + 2],
-      [hx + 4, hy + 6],
-      [hx + 4, hy + 10],
-      [hx + 1, hy + 13],
-    ];
+    const trunk =
+      mood === 'happy'
+        ? [
+            [hx + 1, hy + 2],
+            [hx + 6, hy + 3],
+            [hx + 9, hy],
+            [hx + 8, hy - 4],
+          ]
+        : [
+            [hx + 1, hy + 2],
+            [hx + 4, hy + 6],
+            [hx + 4, hy + 10],
+            [hx + 1, hy + 13],
+          ];
     frame.polyline(trunk, style.outline, 6);
     frame.polyline(trunk, style.fur, 4);
     const tip = trunk[trunk.length - 1];
@@ -658,20 +666,30 @@ function drawHead(frame, style, hx, hy, mood = 'open', options = {}) {
     frame.triangle([mx - 1, hy + 2], [mx + 3, hy + 3], [mx - 1, hy + 5], style.beakColor);
   } else {
     frame.rect(noseX, hy + 2, 3, 2, style.nose);
+    frame.set(noseX + 1, hy + 4, style.nose);
     if (mouth === 'eat') {
       frame.rect(mx - 1, hy + 5, 3, 2, style.outline);
       if (options.chew) frame.rect(mx, hy + 6, 1, 1, style.tongue);
     } else if (mouth === 'tongue') {
-      frame.rect(mx - 1, hy + 5, 3, 1, style.outline);
-      frame.rect(mx, hy + 6, 2, 3, style.tongue);
-    } else if (mouth === 'smile') {
       frame.rect(mx - 2, hy + 5, 1, 1, style.outline);
       frame.rect(mx - 1, hy + 6, 3, 1, style.outline);
       frame.rect(mx + 2, hy + 5, 1, 1, style.outline);
+      frame.rect(mx, hy + 6, 2, 3, style.tongue);
+    } else if (mouth === 'smile') {
+      frame.rect(mx - 2, hy + 5, 1, 1, style.outline);
+      frame.rect(mx - 1, hy + 6, 2, 1, style.outline);
+      frame.set(mx + 1, hy + 5, style.outline);
+      frame.rect(mx + 2, hy + 6, 2, 1, style.outline);
+      frame.set(mx + 4, hy + 5, style.outline);
     } else if (mouth === 'sad') {
       frame.rect(mx - 1, hy + 6, 3, 1, style.outline);
     } else {
-      frame.rect(mx - 1, hy + 5, 3, 1, style.outline);
+      // Cute `:3` kitty/puppy mouth
+      frame.set(mx - 2, hy + 5, style.outline);
+      frame.set(mx - 1, hy + 6, style.outline);
+      frame.set(mx, hy + 5, style.outline);
+      frame.set(mx + 1, hy + 6, style.outline);
+      frame.set(mx + 2, hy + 5, style.outline);
     }
   }
 
@@ -775,6 +793,17 @@ function drawStanding(style, options = {}) {
     mouth: options.mouth,
     chew: options.chew,
   });
+
+  if (options.sparkle) {
+    const sx = options.sparkleX || 7;
+    const sy = options.sparkleY || 8;
+    const sc = '#ffd866';
+    frame.set(sx, sy - 1, sc);
+    frame.set(sx, sy + 1, sc);
+    frame.set(sx - 1, sy, sc);
+    frame.set(sx + 1, sy, sc);
+    frame.set(sx, sy, '#ffffff');
+  }
 
   return frame;
 }
@@ -948,7 +977,7 @@ function animationFrames(style) {
     })
   );
 
-  // Smooth 8-frame playful pounce with full legs on every frame.
+  // Smooth 8-frame playful pounce with full legs and joyful sparkles.
   const play = Array.from({ length: 8 }, (_, index) => {
     const arc = Math.sin((index / 8) * Math.PI);
     return drawStanding(style, {
@@ -959,6 +988,9 @@ function animationFrames(style) {
       frontUp: true,
       phase: index,
       phaseCount: 8,
+      sparkle: index % 2 === 0,
+      sparkleX: index % 4 === 0 ? 7 : 41,
+      sparkleY: index % 4 === 0 ? 9 : 7,
     });
   });
 
@@ -981,6 +1013,9 @@ function animationFrames(style) {
       sway: Math.round(Math.sin((index / 8) * Math.PI * 2) * 1.8),
       mood: 'happy',
       mouth: style.ears === 'floppy' && index % 4 < 2 ? 'tongue' : 'smile',
+      sparkle: index % 2 === 1,
+      sparkleX: index % 4 === 1 ? 8 : 40,
+      sparkleY: index % 4 === 1 ? 8 : 6,
     });
   });
 
