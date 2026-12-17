@@ -248,68 +248,16 @@ function buildWin(resourcesNeu) {
   }
 }
 
-function buildLinux(stageRoot, resourcesNeu) {
-  const outDir = path.join(RELEASES, 'Linux');
-  fs.mkdirSync(outDir, { recursive: true });
-
-  const targets = [
-    ['x64', 'neutralino-linux_x64'],
-    ['arm64', 'neutralino-linux_arm64'],
-    ['armhf', 'neutralino-linux_armhf'],
-  ];
-
-  let built = 0;
-  for (const [arch, binName] of targets) {
-    const binPath = path.join(ROOT, 'bin', binName);
-    if (!fs.existsSync(binPath)) continue;
-
-    const bundleName = `Desktop-Pets-${VERSION}-linux-${arch}`;
-    const bundleDir = path.join(stageRoot, bundleName);
-    fs.rmSync(bundleDir, { recursive: true, force: true });
-    fs.mkdirSync(bundleDir, { recursive: true });
-
-    const exeOut = path.join(bundleDir, 'desktop-pets');
-    fs.copyFileSync(binPath, exeOut);
-    fs.chmodSync(exeOut, 0o755);
-    fs.copyFileSync(resourcesNeu, path.join(bundleDir, 'resources.neu'));
-    copyRuntimeAssets(bundleDir);
-
-    const desktopEntry = [
-      '[Desktop Entry]',
-      'Type=Application',
-      'Name=Desktop Pets',
-      'Comment=Animated pixel pets that live on your desktop',
-      'Exec=desktop-pets',
-      'Icon=assets/tray-icon.png',
-      'Terminal=false',
-      'Categories=Utility;Amusement;',
-      '',
-    ].join('\n');
-    fs.writeFileSync(path.join(bundleDir, 'desktop-pets.desktop'), desktopEntry, 'utf8');
-
-    const archive = path.join(outDir, `${bundleName}.tar.gz`);
-    fs.rmSync(archive, { force: true });
-    runOrThrow('tar', ['-czf', archive, '-C', stageRoot, bundleName]);
-    console.log(`Linux (${arch}): ${path.relative(ROOT, archive)}`);
-    built += 1;
-  }
-
-  if (built === 0) {
-    throw new Error('No Linux Neutralino binaries found in bin/. Run "npm run runtime" first.');
-  }
-}
-
 function parseTargets(argv) {
-  if (argv.includes('--all')) return ['mac', 'win', 'linux'];
+  if (argv.includes('--all')) return ['mac', 'win'];
   const selected = [];
   if (argv.includes('--mac')) selected.push('mac');
   if (argv.includes('--win')) selected.push('win');
-  if (argv.includes('--linux')) selected.push('linux');
   if (selected.length > 0) return selected;
 
   if (process.platform === 'darwin') return ['mac'];
   if (process.platform === 'win32') return ['win'];
-  return ['linux'];
+  throw new Error('Unsupported host OS. Pass --mac or --win.');
 }
 
 function main() {
@@ -321,7 +269,6 @@ function main() {
     const resourcesNeu = buildResourcesNeu(stageRoot);
     if (targets.includes('mac')) buildMac(stageRoot, resourcesNeu);
     if (targets.includes('win')) buildWin(resourcesNeu);
-    if (targets.includes('linux')) buildLinux(stageRoot, resourcesNeu);
   } finally {
     fs.rmSync(stageRoot, { recursive: true, force: true });
   }

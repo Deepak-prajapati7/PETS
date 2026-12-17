@@ -209,13 +209,11 @@ test('a malformed pet pack is reported and skipped by list', () => {
   }
 });
 
-test('runtimeName maps supported platforms and architectures', () => {
+test('runtimeName maps supported platforms and rejects unsupported OSes', () => {
   assert.equal(runtimeName('darwin', 'arm64'), 'neutralino-mac_arm64');
   assert.equal(runtimeName('darwin', 'x64'), 'neutralino-mac_x64');
   assert.equal(runtimeName('win32', 'x64'), 'neutralino-win_x64.exe');
-  assert.equal(runtimeName('linux', 'x64'), 'neutralino-linux_x64');
-  assert.equal(runtimeName('linux', 'arm64'), 'neutralino-linux_arm64');
-  assert.equal(runtimeName('linux', 'arm'), 'neutralino-linux_armhf');
+  assert.throws(() => runtimeName('linux', 'x64'), /Unsupported OS/);
   for (const key of Object.keys(EXPECTED_SHA256)) {
     assert.match(EXPECTED_SHA256[key], /^[0-9a-f]{64}$/);
   }

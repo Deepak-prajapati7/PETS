@@ -24,11 +24,8 @@ const DOWNLOAD_URL = `https://github.com/neutralinojs/neutralinojs/releases/down
 const MAX_ZIP_BYTES = 32 * 1024 * 1024;
 const MAX_ENTRY_BYTES = 16 * 1024 * 1024;
 
-// SHA-256 checksums for official Neutralinojs v6.10.0 release binaries.
+// SHA-256 checksums for official Neutralinojs v6.10.0 release binaries (macOS & Windows).
 const EXPECTED_SHA256 = Object.freeze({
-  'neutralino-linux_arm64': '45adf8cb979c3ea6b1a305c2a81ab742f44170370aada0e34940b8a8ecf6f36f',
-  'neutralino-linux_armhf': 'c0c506806a635fe202d23e124178bf018b3f4db0f0a0411a30028e9e1c2982f9',
-  'neutralino-linux_x64': 'fc55bf46b51eaadcaea589654b0b25772b5922c9a287fd4031681759f5dae69d',
   'neutralino-mac_arm64': '465df1dff561716efaecc9e20e481825adf135a0e1587608928820199ce8ae9b',
   'neutralino-mac_universal': '14edc29d1d7452724073d1221e5ea0fa1d867f37ec9fed53428063562c648668',
   'neutralino-mac_x64': '8267ce6e607da9cf2b230b3fd8f1157fa700782888740e8579c90235895de998',
@@ -42,9 +39,7 @@ function runtimeName(platform = process.platform, arch = process.arch) {
     case 'win32':
       return 'neutralino-win_x64.exe';
     default:
-      if (arch === 'arm64') return 'neutralino-linux_arm64';
-      if (arch === 'arm') return 'neutralino-linux_armhf';
-      return 'neutralino-linux_x64';
+      throw new Error(`Unsupported OS "${platform}". Desktop Pets supports macOS and Windows.`);
   }
 }
 

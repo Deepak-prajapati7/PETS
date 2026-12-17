@@ -26,12 +26,18 @@ let lastFrame = -1;
 let lastDrawnAnimation = null;
 let ballDragging = false;
 let lastLeft = null;
+let targetInnerX = null;
+let displayInnerX = null;
 let lastSleeping = null;
 let lastDragging = null;
 let lastBubbleText = null;
 let lastFoodKey = '';
 let lastBallKey = '';
+let targetBall = null;
+let displayBallX = null;
+let displayBallY = null;
 let frameTimer = null;
+let frameRaf = null;
 
 const spriteContext = sprite.getContext('2d');
 const foodContext = foodCanvas.getContext('2d');
@@ -126,15 +132,47 @@ function showError(error) {
  * due; an idle pack costs a handful of timer ticks per minute instead of a
  * constant 60 fps on every pet.
  */
-function scheduleFrame() {
+function cancelScheduledFrame() {
   if (frameTimer) {
     clearTimeout(frameTimer);
     frameTimer = null;
   }
+  if (frameRaf !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(frameRaf);
+    frameRaf = null;
+  }
+}
+
+function isMotionActive() {
+  if (targetInnerX !== null && displayInnerX !== null && Math.abs(targetInnerX - displayInnerX) > 0.2) {
+    return true;
+  }
+  if (targetBall && !ballDragging) return true;
+  return (
+    currentState === 'walk-left' ||
+    currentState === 'walk-right' ||
+    currentState === 'play' ||
+    currentState === 'happy' ||
+    currentState === 'eat'
+  );
+}
+
+function scheduleFrame() {
+  cancelScheduledFrame();
   if (!latestSnapshot || !pet || document.hidden) return;
 
   const definition = pet.animations[currentState] || pet.animations.idle;
   if (!definition || !Number.isFinite(definition.fps) || definition.fps <= 0 || !definition.frames) {
+    return;
+  }
+
+  // Use display VSync (requestAnimationFrame) while animating or moving so
+  // frames and stage motion stay tear-free and fluid.
+  if (isMotionActive() && typeof requestAnimationFrame === 'function') {
+    frameRaf = requestAnimationFrame((now) => {
+      frameRaf = null;
+      renderFrame(now);
+    });
     return;
   }
 
@@ -148,11 +186,39 @@ function scheduleFrame() {
 }
 
 function kickRender() {
-  if (frameTimer) {
-    clearTimeout(frameTimer);
-    frameTimer = null;
-  }
+  cancelScheduledFrame();
   renderFrame(performance.now());
+}
+
+function stepStageMotion() {
+  if (targetInnerX !== null && displayInnerX !== null) {
+    const diff = targetInnerX - displayInnerX;
+    if (Math.abs(diff) > 0.2 && Math.abs(diff) < 80) {
+      displayInnerX += diff * 0.45;
+    } else {
+      displayInnerX = targetInnerX;
+    }
+    const rounded = Math.round(displayInnerX * 10) / 10;
+    if (rounded !== lastLeft) {
+      petLayer.style.transform = `translate3d(${rounded}px, 0, 0)`;
+      lastLeft = rounded;
+    }
+  }
+
+  if (targetBall && !ballDragging && displayBallX !== null && displayBallY !== null) {
+    const dx = targetBall.x - displayBallX;
+    const dy = targetBall.y - displayBallY;
+    if (Math.hypot(dx, dy) < 80) {
+      displayBallX += dx * 0.5;
+      displayBallY += dy * 0.5;
+    } else {
+      displayBallX = targetBall.x;
+      displayBallY = targetBall.y;
+    }
+    ball.style.transform = `translate3d(${Math.round((displayBallX - 9) * 10) / 10}px, ${
+      Math.round((displayBallY - 9) * 10) / 10
+    }px, 0)`;
+  }
 }
 
 function renderFrame(timestamp) {
@@ -160,6 +226,8 @@ function renderFrame(timestamp) {
     scheduleFrame();
     return;
   }
+
+  stepStageMotion();
 
   if (latestSnapshot.state !== currentState) {
     currentState = latestSnapshot.state;
@@ -217,9 +285,11 @@ function applySnapshot(snapshot) {
   const previous = latestSnapshot;
   latestSnapshot = snapshot;
 
-  if (snapshot.innerX !== lastLeft) {
-    petLayer.style.left = `${snapshot.innerX}px`;
-    lastLeft = snapshot.innerX;
+  targetInnerX = snapshot.innerX;
+  if (displayInnerX === null) {
+    displayInnerX = snapshot.innerX;
+    petLayer.style.transform = `translate3d(${displayInnerX}px, 0, 0)`;
+    lastLeft = displayInnerX;
   }
   const isSleeping = Boolean(snapshot.sleeping);
   if (isSleeping !== lastSleeping) {
@@ -265,16 +335,27 @@ function applySnapshot(snapshot) {
   }
 
   if (snapshot.ball) {
+    targetBall = { x: snapshot.ball.x, y: snapshot.ball.y };
+    if (displayBallX === null || displayBallY === null) {
+      displayBallX = snapshot.ball.x;
+      displayBallY = snapshot.ball.y;
+    }
     const key = `${snapshot.ball.x}:${snapshot.ball.y}:${Boolean(snapshot.ball.grabbed)}`;
     if (key !== lastBallKey) {
       lastBallKey = key;
       ball.classList.remove('hidden');
-      ball.style.left = `${snapshot.ball.x - 9}px`;
-      ball.style.top = `${snapshot.ball.y - 9}px`;
+      if (ballDragging || snapshot.ball.grabbed) {
+        displayBallX = snapshot.ball.x;
+        displayBallY = snapshot.ball.y;
+        ball.style.transform = `translate3d(${snapshot.ball.x - 9}px, ${snapshot.ball.y - 9}px, 0)`;
+      }
       ball.classList.toggle('grabbed', ballDragging || Boolean(snapshot.ball.grabbed));
     }
   } else if (lastBallKey !== '') {
     lastBallKey = '';
+    targetBall = null;
+    displayBallX = null;
+    displayBallY = null;
     ball.classList.add('hidden');
     ball.classList.remove('grabbed');
     ballDragging = false;
@@ -285,9 +366,11 @@ function applySnapshot(snapshot) {
   // frame instead of waiting for the old animation's next tick.
   if (previous && previous.state !== snapshot.state) {
     currentState = snapshot.state;
-    animationStartedAt = performance.now() - snapshot.stateAgeMs;
+    animationStartedAt = performance.now() - Math.min(snapshot.stateAgeMs || 0, 80);
     lastFrame = -1;
     kickRender();
+  } else if (!frameRaf && isMotionActive()) {
+    scheduleFrame();
   }
 }
 

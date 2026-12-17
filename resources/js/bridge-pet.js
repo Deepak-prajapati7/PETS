@@ -78,6 +78,11 @@
   const snapshotListeners = [];
   let lastWinX = null;
   let lastWinY = null;
+  let targetWinX = null;
+  let targetWinY = null;
+  let smoothWinX = null;
+  let smoothWinY = null;
+  let winRaf = null;
   let lastAlwaysOnTop = false;
   let winMoving = false;
   let pendingWinPos = null;
@@ -99,6 +104,42 @@
       }
     } finally {
       winMoving = false;
+    }
+  }
+
+  function stepWindowMotion() {
+    winRaf = null;
+    if (state.dragging || state.closing || targetWinX === null || targetWinY === null) return;
+    if (smoothWinX === null || smoothWinY === null) {
+      smoothWinX = targetWinX;
+      smoothWinY = targetWinY;
+    } else {
+      const dx = targetWinX - smoothWinX;
+      const dy = targetWinY - smoothWinY;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= 0.35 || dist > 64) {
+        smoothWinX = targetWinX;
+        smoothWinY = targetWinY;
+      } else {
+        smoothWinX += dx * 0.42;
+        smoothWinY += dy * 0.42;
+      }
+    }
+
+    const nextX = Math.round(smoothWinX);
+    const nextY = Math.round(smoothWinY);
+    if (nextX !== lastWinX || nextY !== lastWinY) {
+      pendingWinPos = { x: nextX, y: nextY };
+      flushWinMove().catch(() => {});
+    }
+
+    if (
+      Math.abs(targetWinX - smoothWinX) > 0.35 ||
+      Math.abs(targetWinY - smoothWinY) > 0.35
+    ) {
+      if (typeof requestAnimationFrame === 'function') {
+        winRaf = requestAnimationFrame(stepWindowMotion);
+      }
     }
   }
 
@@ -352,12 +393,27 @@
       Number.isFinite(entry.x) &&
       Number.isFinite(entry.y)
     ) {
-      const targetX = Math.round(entry.x);
-      const targetY = Math.round(entry.y);
-      if (targetX !== lastWinX || targetY !== lastWinY) {
-        pendingWinPos = { x: targetX, y: targetY };
-        flushWinMove().catch(() => {});
+      targetWinX =
+        entry.snapshot && typeof entry.snapshot.x === 'number' && Number.isFinite(entry.snapshot.x)
+          ? entry.snapshot.x
+          : entry.x;
+      targetWinY =
+        entry.snapshot && typeof entry.snapshot.y === 'number' && Number.isFinite(entry.snapshot.y)
+          ? entry.snapshot.y
+          : entry.y;
+      if (winRaf === null && typeof requestAnimationFrame === 'function') {
+        winRaf = requestAnimationFrame(stepWindowMotion);
+      } else if (typeof requestAnimationFrame !== 'function') {
+        const targetX = Math.round(targetWinX);
+        const targetY = Math.round(targetWinY);
+        if (targetX !== lastWinX || targetY !== lastWinY) {
+          pendingWinPos = { x: targetX, y: targetY };
+          flushWinMove().catch(() => {});
+        }
       }
+    } else if (state.dragging) {
+      smoothWinX = null;
+      smoothWinY = null;
     }
 
     if (entry.snapshot && entry.seq !== state.seq) {

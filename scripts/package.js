@@ -35,9 +35,6 @@ const RUNTIMES = {
   'mac-arm64': 'bin/neutralino-mac_arm64',
   'mac-x64': 'bin/neutralino-mac_x64',
   'mac-universal': 'bin/neutralino-mac_universal',
-  'linux-x64': 'bin/neutralino-linux_x64',
-  'linux-arm64': 'bin/neutralino-linux_arm64',
-  'linux-armhf': 'bin/neutralino-linux_armhf',
   'win-x64': 'bin/neutralino-win_x64.exe',
 };
 
@@ -49,7 +46,7 @@ function hostPlatform() {
   if (os === 'win32') {
     return 'win-x64';
   }
-  return process.arch === 'arm64' ? 'linux-arm64' : 'linux-x64';
+  throw new Error(`Unsupported OS "${os}". Desktop Pets supports macOS and Windows.`);
 }
 
 function parseTargets(argv) {

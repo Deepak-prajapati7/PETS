@@ -74,7 +74,6 @@ Download the release for your operating system from the
 | --- | --- | --- |
 | **macOS 11+** | `Desktop-Pets-<version>-macOS-universal.dmg` | Apple Silicon & Intel (Universal) |
 | **Windows 10 / 11** | `Desktop-Pets-<version>-win-x64-setup.exe` (installer) or `Desktop-Pets-<version>-win-x64.zip` (portable) | x64 |
-| **Linux (X11 + compositor)** | `Desktop-Pets-<version>-linux-x64.tar.gz`, `...-arm64.tar.gz`, or `...-armhf.tar.gz` | x64, arm64, armhf |
 
 ### Installation
 
@@ -105,15 +104,10 @@ Download the release for your operating system from the
 > **First launch note (unsigned app):** Windows SmartScreen may show "Windows
 > protected your PC" on unsigned builds. Click **More info -> Run anyway**.
 
-#### Linux
-
-1. Extract the archive (from your file manager or `tar -xzf Desktop-Pets-<version>-linux-x64.tar.gz`).
-2. Double-click **desktop-pets** (or launch `./desktop-pets`).
-
 ### Running & using Desktop Pets
 
-Launch **Desktop Pets** from **Applications** (macOS), the **Start Menu** or
-**Desktop** shortcut (Windows), or your extracted folder (Linux).
+Launch **Desktop Pets** from **Applications** (macOS) or the **Start Menu** /
+**Desktop** shortcut (Windows).
 
 | Interaction | Result |
 | --- | --- |
@@ -227,19 +221,6 @@ Or in PowerShell:
 Remove-Item -Recurse -Force "$env:APPDATA\io.github.desktoppets.app"
 ```
 
-#### Linux
-
-**Remove application:**
-
-Quit Desktop Pets from the tray icon and delete the extracted
-`Desktop-Pets-<version>-linux-*` folder.
-
-**Remove application + all user data (complete cleanup):**
-
-```bash
-rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/io.github.desktoppets.app"
-```
-
 ---
 
 ## Data and Configuration
@@ -251,7 +232,6 @@ Pet stats are stored in one `state.json` file per platform (matching
 | --- | --- |
 | macOS | `~/Library/Application Support/io.github.desktoppets.app` |
 | Windows | `%APPDATA%\io.github.desktoppets.app` |
-| Linux | `${XDG_CONFIG_HOME:-~/.config}/io.github.desktoppets.app` |
 
 Runtime coordination files (`ipc.json`, `init.json`, `running.json`,
 `controller.lock`, `control.jsonl`, `inbox-<pet>.jsonl`) live in the same
@@ -272,14 +252,11 @@ Environment overrides:
 | Platform | Status | Notes |
 | --- | --- | --- |
 | macOS 11+ (Apple Silicon & Intel) | **Supported** | Universal `.app` and `.dmg`; menu bar controls, drag, click-through, clean quit verified |
-| Windows 10 / 11 (x64) | **Supported (installer & portable tested via build; runtime unverified on a Windows host in this repo)** | Excludes windows from taskbar; uses notification area tray |
-| Linux (X11 + compositor) | **Supported (unverified on a Linux host in this repo)** | Requires a compositing WM (`picom`, GNOME, KDE) for transparent windows |
-| Linux Wayland | **Experimental** | Transparency and click-through depend on compositor support |
+| Windows 10 / 11 (x64) | **Supported** | Excludes windows from taskbar; uses notification area tray (`Desktop-Pets-<ver>-win-x64-setup.exe` & `.zip`) |
 
 - **macOS tray note:** Neutralino's macOS tray implementation crashes if
   rebuilt multiple times, so the tray menu is populated once on launch; newly
   added/removed pets update their desktop windows directly.
-- **Linux tray note:** GNOME users may need `gnome-shell-extension-appindicator`.
 - **Multi-monitor:** Pets use the primary display's work area captured at launch
   and clamp coordinates within those bounds.
 
@@ -290,7 +267,7 @@ Environment overrides:
 ### Prerequisites
 
 - **Node.js 18 or newer** (CI runs on Node 20 and 22)
-- Optional for building Windows `.exe` installers on Linux/macOS/Windows: **NSIS (`makensis`)**
+- Optional for building Windows `.exe` installers: **NSIS (`makensis`)**
 
 ### Clone and run from source
 
@@ -324,8 +301,7 @@ share the exact same version and output artifacts under `releases/` (gitignored)
 npm run build          # build for current host OS
 npm run build:mac      # releases/macOS/Desktop Pets.app + Desktop-Pets-<ver>-macOS-universal.dmg
 npm run build:win      # releases/Windows/Desktop-Pets-<ver>-win-x64.zip (+ -setup.exe if makensis is installed)
-npm run build:linux    # releases/Linux/Desktop-Pets-<ver>-linux-{x64,arm64,armhf}.tar.gz
-npm run build:all      # build all platforms
+npm run build:all      # build macOS and Windows releases
 ```
 
 ### CLI (optional)

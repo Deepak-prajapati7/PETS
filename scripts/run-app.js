@@ -21,9 +21,7 @@ function binaryName() {
     case 'win32':
       return 'neutralino-win_x64.exe';
     default:
-      if (process.arch === 'arm64') return 'neutralino-linux_arm64';
-      if (process.arch === 'arm') return 'neutralino-linux_armhf';
-      return 'neutralino-linux_x64';
+      throw new Error(`Unsupported OS "${process.platform}". Desktop Pets supports macOS and Windows.`);
   }
 }
 

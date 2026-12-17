@@ -42,10 +42,10 @@ jobs:
           name: macos-release
           path: releases/macOS/*.dmg
 
-  build-windows-linux:
-    name: Build Windows & Linux releases
+  build-windows:
+    name: Build Windows (.zip & -setup.exe)
     needs: verify
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -53,23 +53,21 @@ jobs:
           node-version: 20
           cache: npm
       - name: Install NSIS
-        run: sudo apt-get update && sudo apt-get install -y nsis zip
+        run: choco install nsis -y
       - run: npm ci --ignore-scripts
       - run: npm run runtime
       - run: npm run build:win
-      - run: npm run build:linux
       - uses: actions/upload-artifact@v4
         with:
-          name: win-linux-releases
+          name: win-releases
           path: |
             releases/Windows/*.exe
             releases/Windows/*.zip
-            releases/Linux/*.tar.gz
 
   publish:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-macos, build-windows-linux]
+    needs: [build-macos, build-windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
