@@ -76,6 +76,8 @@
     "win32"
   ],
   "dependencies": {
-    "desktop-pets": "^0.0.0-stage"
+    "cat": "^0.2.0",
+    "desktop-pets": "^0.0.0-stage",
+    "run": "^3.0.0"
   }
 }
